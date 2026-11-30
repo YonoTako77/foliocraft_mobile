@@ -17,8 +17,10 @@ import {
   Layers,
   Maximize2,
   MessageCircle,
+  Minimize2,
   Minus,
   Move,
+  Pencil,
   PenTool,
   Plus,
   Printer,
@@ -392,6 +394,34 @@ export const MangaNameStudio: React.FC<MangaNameStudioProps> = ({
   const [showSpreadZoomMenu, setShowSpreadZoomMenu] = useState<boolean>(false);
   const [isSpacePanning, setIsSpacePanning] = useState<boolean>(false);
   const [isPanningDrag, setIsPanningDrag] = useState<boolean>(false);
+  const [stylusOnlyMode, setStylusOnlyMode] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('foliocraft_stylus_only_mode') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [isExpandedCanvas, setIsExpandedCanvas] = useState<boolean>(false);
+  const pinchStateRef = useRef<{
+    startDistance: number;
+    startScale: number;
+    startCenterX: number;
+    startCenterY: number;
+    startScrollLeft: number;
+    startScrollTop: number;
+  } | null>(null);
+
+  const toggleStylusOnlyMode = useCallback(() => {
+    setStylusOnlyMode((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('foliocraft_stylus_only_mode', next ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   // Canvas & viewport refs
   const drawCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -668,19 +698,25 @@ export const MangaNameStudio: React.FC<MangaNameStudioProps> = ({
     applySpreadCustomZoom,
   ]);
 
-  // Option 2: Viewport hand-pan pointer handlers (draw & spread)
+  // Option 2: Viewport hand-pan pointer handlers (draw & spread) + Touch 2-finger pinch zoom
   const handleViewportPointerDown = (
     e: React.PointerEvent<HTMLDivElement>,
     allowPan: boolean
   ) => {
-    // Allow pan via middle-mouse button anytime, or left-click when hand tool / Space pan is active
+    // Allow pan via middle-mouse button anytime, left-click when hand tool / Space pan is active,
+    // or 1-finger touch when Apple Pencil stylus-only palm-rejection mode is enabled.
     const isMiddleButton = e.button === 1;
-    const isPrimaryPan = e.button === 0 && allowPan;
+    const isStylusTouchPan = stylusOnlyMode && e.pointerType === 'touch';
+    const isPrimaryPan = e.button === 0 && (allowPan || isStylusTouchPan);
     if (!isMiddleButton && !isPrimaryPan) return;
 
     const vp = e.currentTarget;
     e.preventDefault();
-    vp.setPointerCapture(e.pointerId);
+    try {
+      vp.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic capture error
+    }
     panStateRef.current = {
       viewport: vp,
       pointerId: e.pointerId,
@@ -709,6 +745,44 @@ export const MangaNameStudio: React.FC<MangaNameStudioProps> = ({
     }
     panStateRef.current = null;
     setIsPanningDrag(false);
+  };
+
+  const handleDrawViewportTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 2) return;
+    const vp = drawViewportRef.current;
+    if (!vp) return;
+    const [t1, t2] = [e.touches[0], e.touches[1]];
+    const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+    if (dist < 10) return;
+    // Cancel single-finger pan when switching to 2-finger pinch
+    panStateRef.current = null;
+    setIsPanningDrag(false);
+    pinchStateRef.current = {
+      startDistance: dist,
+      startScale: drawEffectiveScale,
+      startCenterX: (t1.clientX + t2.clientX) / 2,
+      startCenterY: (t1.clientY + t2.clientY) / 2,
+      startScrollLeft: vp.scrollLeft,
+      startScrollTop: vp.scrollTop,
+    };
+  };
+
+  const handleDrawViewportTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const pinch = pinchStateRef.current;
+    if (!pinch || e.touches.length !== 2) return;
+    const [t1, t2] = [e.touches[0], e.touches[1]];
+    const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+    if (dist < 10) return;
+    const centerX = (t1.clientX + t2.clientX) / 2;
+    const centerY = (t1.clientY + t2.clientY) / 2;
+    const nextScale = pinch.startScale * (dist / pinch.startDistance);
+    applyDrawCustomZoom(nextScale, { x: centerX, y: centerY });
+  };
+
+  const handleDrawViewportTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length < 2) {
+      pinchStateRef.current = null;
+    }
   };
 
   // Sync external jump requests (e.g., from Daiwari thumbnail or Idea promote)
@@ -1913,6 +1987,7 @@ export const MangaNameStudio: React.FC<MangaNameStudioProps> = ({
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (stylusOnlyMode && e.pointerType === 'touch') return;
     if (bubbleMoveMode || isHandPanActive || tool === 'hand' || isTemplateBubbleInteractive) return;
     if (e.button !== 0 || activeStrokeRef.current) return;
     const targetLayer = ensureActiveLayerEditable();
@@ -2169,6 +2244,7 @@ export const MangaNameStudio: React.FC<MangaNameStudioProps> = ({
   };
 
   const handleTemplateStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (stylusOnlyMode && e.pointerType === 'touch') return;
     if (!isTemplateBubbleInteractive || e.button !== 0) return;
     const targetLayer = ensureActiveLayerEditable();
     if (!targetLayer) return;
@@ -2641,7 +2717,13 @@ export const MangaNameStudio: React.FC<MangaNameStudioProps> = ({
   const activeSpread = spreads[spreadCursor] ?? spreads[0];
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-slate-100/70">
+    <div
+      className={
+        isExpandedCanvas
+          ? 'fixed inset-0 z-40 flex flex-col bg-slate-100 pt-safe pb-safe'
+          : 'flex min-h-0 flex-1 flex-col bg-slate-100/70'
+      }
+    >
       {/* Studio Top Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-1.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -2839,6 +2921,24 @@ export const MangaNameStudio: React.FC<MangaNameStudioProps> = ({
               </div>
             )}
           </div>
+          {/* Tablet/Mobile Wide Canvas Fullscreen Toggle */}
+          <button
+            type="button"
+            onClick={() => setIsExpandedCanvas((v) => !v)}
+            title={isExpandedCanvas ? '広画面モードを終了' : 'キャンバスを画面いっぱいに広げる（タブレット作画向け）'}
+            className={`inline-flex min-h-[32px] items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+              isExpandedCanvas
+                ? 'border-teal-600 bg-teal-600 text-white hover:bg-teal-700'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            {isExpandedCanvas ? (
+              <Minimize2 className="h-3.5 w-3.5" />
+            ) : (
+              <Maximize2 className="h-3.5 w-3.5" />
+            )}
+            <span>{isExpandedCanvas ? '通常表示' : '広画面'}</span>
+          </button>
         </div>
       </div>
 
@@ -2984,21 +3084,37 @@ export const MangaNameStudio: React.FC<MangaNameStudioProps> = ({
                               ? '手のひら（ドラッグで表示位置を移動・Space長押しでも一時切替）'
                               : item.label
                         }
-                        className={`flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                        className={`flex min-h-[34px] sm:min-h-[30px] items-center gap-1 rounded px-2.5 sm:px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
                           active
                             ? 'bg-slate-800 text-white'
                             : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
-                        <Icon className="h-3 w-3" />
+                        <Icon className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                         <span className="hidden sm:inline">{item.label}</span>
                       </button>
                     );
                   })}
                 </div>
 
+                {/* Apple Pencil / Stylus-Only Palm Rejection Toggle */}
+                <button
+                  type="button"
+                  onClick={toggleStylusOnlyMode}
+                  aria-pressed={stylusOnlyMode}
+                  title="Apple Pencil等のペン入力のみで描画（ON時：指ドラッグはキャンバス移動になり、誤タッチを防ぎます）"
+                  className={`inline-flex min-h-[34px] sm:min-h-[30px] items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                    stylusOnlyMode
+                      ? 'border-teal-600 bg-teal-600 text-white shadow-2xs'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <Pencil className="h-3 w-3" />
+                  <span>ペン専用</span>
+                </button>
+
                 {/* Colors */}
-                <div className="flex items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-1">
+                <div className="flex items-center gap-1.5 sm:gap-1 rounded border border-slate-200 bg-white px-2 sm:px-1.5 py-1.5 sm:py-1">
                   {PEN_COLORS.map((c) => (
                     <button
                       key={c.id}
@@ -3010,7 +3126,7 @@ export const MangaNameStudio: React.FC<MangaNameStudioProps> = ({
                         if (tool === 'eraser' || tool === 'hand') setTool('pen');
                         setPenColor(c.value);
                       }}
-                      className={`h-4 w-4 rounded-full border transition-transform ${
+                      className={`h-5 w-5 sm:h-4 sm:w-4 rounded-full border transition-transform ${
                         penColor === c.value && tool !== 'eraser' && tool !== 'hand' && !bubbleMoveMode
                           ? 'scale-110 ring-2 ring-slate-400 ring-offset-1 border-white'
                           : 'border-slate-300 hover:scale-105'
@@ -3600,6 +3716,10 @@ export const MangaNameStudio: React.FC<MangaNameStudioProps> = ({
               onPointerMove={handleViewportPointerMove}
               onPointerUp={handleViewportPointerUp}
               onPointerCancel={handleViewportPointerUp}
+              onTouchStart={handleDrawViewportTouchStart}
+              onTouchMove={handleDrawViewportTouchMove}
+              onTouchEnd={handleDrawViewportTouchEnd}
+              onTouchCancel={handleDrawViewportTouchEnd}
               onDragOver={(e) => {
                 if (!e.dataTransfer.types.includes('Files')) return;
                 e.preventDefault();

@@ -238,7 +238,27 @@ export const IdeaSketchModal: React.FC<IdeaSketchModalProps> = ({
   // Layer stack state (stored bottom-to-top; displayed top-to-bottom in panel)
   const [layers, setLayers] = useState<SketchLayerMeta[]>([]);
   const [activeLayerId, setActiveLayerId] = useState<string>('');
-  const [showLayerPanel, setShowLayerPanel] = useState<boolean>(true);
+  const [showLayerPanel, setShowLayerPanel] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
+  const [stylusOnlyMode, setStylusOnlyMode] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('foliocraft_stylus_only_mode') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleStylusOnlyMode = useCallback(() => {
+    setStylusOnlyMode((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('foliocraft_stylus_only_mode', next ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState<string>('');
   const [layerNotice, setLayerNotice] = useState<string | null>(null);
@@ -1433,6 +1453,7 @@ export const IdeaSketchModal: React.FC<IdeaSketchModalProps> = ({
   ]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (stylusOnlyMode && e.pointerType === 'touch') return;
     if (e.button !== 0 || activeStrokeRef.current || isLoadingSource) return;
     const displayCanvas = displayCanvasRef.current;
     if (!displayCanvas) return;
@@ -1709,12 +1730,12 @@ export const IdeaSketchModal: React.FC<IdeaSketchModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={isEditMode ? 'ラフスケッチ・画像編集パッド' : '構図アタリ・ラフスケッチパッド'}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-2 sm:p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-1 sm:p-3 backdrop-blur-xs"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) requestClose();
       }}
     >
-      <div className="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+      <div className="flex h-[96dvh] sm:h-[93vh] max-h-[96dvh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
         {/* Top Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5">
           <div className="flex min-w-0 items-center gap-2">
@@ -1801,41 +1822,41 @@ export const IdeaSketchModal: React.FC<IdeaSketchModalProps> = ({
               <button
                 type="button"
                 onClick={() => setTool('pen')}
-                className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium ${
+                className={`inline-flex min-h-[34px] sm:min-h-[30px] items-center gap-1 rounded px-2.5 sm:px-2 py-1 text-[11px] font-medium ${
                   tool === 'pen' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <PenTool className="h-3 w-3" />
+                <PenTool className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                 <span>ペン</span>
               </button>
               <button
                 type="button"
                 onClick={() => setTool('marker')}
-                className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium ${
+                className={`inline-flex min-h-[34px] sm:min-h-[30px] items-center gap-1 rounded px-2.5 sm:px-2 py-1 text-[11px] font-medium ${
                   tool === 'marker'
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <Highlighter className="h-3 w-3" />
+                <Highlighter className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                 <span>薄アタリ</span>
               </button>
               <button
                 type="button"
                 onClick={() => setTool('eraser')}
-                className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium ${
+                className={`inline-flex min-h-[34px] sm:min-h-[30px] items-center gap-1 rounded px-2.5 sm:px-2 py-1 text-[11px] font-medium ${
                   tool === 'eraser'
                     ? 'bg-slate-900 text-white'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <Eraser className="h-3 w-3" />
+                <Eraser className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                 <span>消しゴム</span>
               </button>
             </div>
 
             {/* Color Swatches */}
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5 sm:gap-1">
               {SKETCH_COLORS.map((c) => (
                 <button
                   key={c.hex}
@@ -1846,7 +1867,7 @@ export const IdeaSketchModal: React.FC<IdeaSketchModalProps> = ({
                     setColor(c.hex);
                     if (tool === 'eraser') setTool('pen');
                   }}
-                  className={`h-6 w-6 rounded-full border transition-transform ${
+                  className={`h-7 w-7 sm:h-6 sm:w-6 rounded-full border transition-transform ${
                     color === c.hex && tool !== 'eraser'
                       ? 'scale-110 border-slate-900 ring-2 ring-slate-900/20'
                       : 'border-slate-300 hover:scale-105'
@@ -1891,12 +1912,26 @@ export const IdeaSketchModal: React.FC<IdeaSketchModalProps> = ({
             )}
           </div>
 
-          {/* Right Utilities: Grid / Undo / Reset / Clear Layer / Layer Panel Toggle */}
+          {/* Right Utilities: Stylus-Only / Grid / Undo / Reset / Clear Layer / Layer Panel Toggle */}
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
+              onClick={toggleStylusOnlyMode}
+              aria-pressed={stylusOnlyMode}
+              title="Apple Pencil等のペン入力のみで描画（指の誤タッチを防止）"
+              className={`inline-flex min-h-[34px] sm:min-h-[30px] items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium ${
+                stylusOnlyMode
+                  ? 'border-teal-600 bg-teal-600 text-white'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <Pencil className="h-3 w-3" />
+              <span>ペン専用</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setShowGrid((v) => !v)}
-              className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium ${
+              className={`inline-flex min-h-[34px] sm:min-h-[30px] items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium ${
                 showGrid
                   ? 'border-violet-300 bg-violet-50 text-violet-800'
                   : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
@@ -1967,7 +2002,7 @@ export const IdeaSketchModal: React.FC<IdeaSketchModalProps> = ({
             )}
 
             <div
-              className="relative max-h-[54vh] max-w-full overflow-hidden shadow-md ring-1 ring-slate-300 bg-white"
+              className="relative max-h-[66dvh] sm:max-h-[62vh] max-w-full overflow-hidden shadow-md ring-1 ring-slate-300 bg-white"
               style={{ aspectRatio: `${dims.width} / ${dims.height}` }}
             >
               {/* Single Composite Display Canvas (real-time Z-ordered multi-layer rendering) */}

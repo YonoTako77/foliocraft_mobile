@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   Clock,
@@ -7,15 +7,17 @@ import {
   History,
   Loader2,
   RotateCcw,
+  Share2,
   Trash2,
   X,
 } from 'lucide-react';
 import type { ActiveMode, HistorySnapshot, StorageMode } from '../types/scenario';
 import {
-  HISTORY_DIR_NAME,
   MAX_HISTORY_SNAPSHOTS,
+  shareOrDownloadTextFile,
   triggerDownload,
 } from '../utils/storageManager';
+import { canShareBackupFiles } from '../utils/workspaceBackup';
 
 interface HistoryModalProps {
   isOpen: boolean;
@@ -55,7 +57,6 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
   isOpen,
   activeMode,
   storageMode,
-  directoryName,
   snapshots,
   isSavingSnapshot,
   onClose,
@@ -66,6 +67,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
 }) => {
   const [confirmRestoreId, setConfirmRestoreId] = useState<string | null>(null);
   const isAdult = activeMode === 'adult';
+  const shareSupported = useMemo(() => canShareBackupFiles(), []);
 
   useEffect(() => {
     if (!isOpen) {
@@ -83,17 +85,18 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
 
   const totalBytes = snapshots.reduce((sum, s) => sum + (s.byteSize || 0), 0);
 
-  const handleDownloadSnapshot = (snap: HistorySnapshot) => {
-    triggerDownload(
-      snap.filename,
-      JSON.stringify(snap, null, 2),
-      'application/json;charset=utf-8'
-    );
+  const handleDownloadSnapshot = (snap: HistorySnapshot, viaShare = false) => {
+    const content = JSON.stringify(snap, null, 2);
+    if (viaShare) {
+      void shareOrDownloadTextFile(snap.filename, content, 'application/json;charset=utf-8', true);
+      return;
+    }
+    triggerDownload(snap.filename, content, 'application/json;charset=utf-8');
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 sm:p-4 backdrop-blur-xs"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -102,33 +105,33 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="history-modal-title"
-        className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xl"
+        className="flex max-h-[90dvh] sm:max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl sm:rounded-xl border border-slate-200 bg-white shadow-xl"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-slate-200 px-4 sm:px-5 py-3">
           <div className="flex items-center gap-2">
             <History className={`h-4 w-4 ${isAdult ? 'text-rose-700' : 'text-slate-700'}`} />
             <h2 id="history-modal-title" className="text-sm font-semibold text-slate-900">
-              {HISTORY_DIR_NAME}/ スナップショット履歴
+              スナップショット履歴
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="閉じる"
-            className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Summary & Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/80 px-5 py-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/80 px-4 sm:px-5 py-3 text-xs">
           <div className="space-y-1 text-slate-600">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="flex items-center gap-1.5 font-medium text-slate-700">
                 <Clock className="h-3.5 w-3.5 text-slate-500" />
-                <span>変更時に1時間ごと自動保存（最大{MAX_HISTORY_SNAPSHOTS}件ローテーション）</span>
+                <span>変更時に1時間ごと自動保存（最大{MAX_HISTORY_SNAPSHOTS}件・画像は重複排除）</span>
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
@@ -136,16 +139,14 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                 <HardDrive className="h-3 w-3 text-slate-400" />
                 <span>
                   保存先:{' '}
-                  {storageMode === 'filesystem'
-                    ? `${directoryName ?? 'ローカルフォルダ'}/${HISTORY_DIR_NAME}/（＋ブラウザ）`
-                    : storageMode === 'indexeddb'
-                      ? `ブラウザ内 IndexedDB (${HISTORY_DIR_NAME}/)`
-                      : `ブラウザ内 LocalStorage (${HISTORY_DIR_NAME}/)`}
+                  {storageMode === 'indexeddb'
+                    ? '端末内 IndexedDB（画像分離・重複排除）'
+                    : '端末内ローカルストレージ'}
                 </span>
               </span>
               <span aria-hidden="true">·</span>
               <span className="font-code tabular-nums">
-                {snapshots.length}/{MAX_HISTORY_SNAPSHOTS}件 · 合計 {formatBytes(totalBytes)}
+                {snapshots.length}/{MAX_HISTORY_SNAPSHOTS}件 · 展開時 {formatBytes(totalBytes)}
               </span>
             </div>
           </div>
@@ -154,7 +155,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
             type="button"
             disabled={isSavingSnapshot}
             onClick={onCreateSnapshot}
-            className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-white transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
+            className={`flex min-h-[40px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium text-white transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
               isAdult ? 'bg-rose-700 hover:bg-rose-800' : 'bg-slate-800 hover:bg-slate-900'
             }`}
           >
@@ -168,17 +169,15 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
         </div>
 
         {/* Snapshot List */}
-        <div className="flex-1 overflow-y-auto px-5 py-4">
+        <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4">
           {snapshots.length === 0 ? (
             <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50/40 px-6 py-10 text-center">
               <p className="text-xs font-medium text-slate-700">
                 保存されたスナップショットはまだありません
               </p>
               <p className="mt-1.5 text-[11px] text-slate-500 leading-relaxed">
-                ワークスペースに変更があると1時間ごとに自動で保存され、古い履歴から順に最大
-                {MAX_HISTORY_SNAPSHOTS}件までローテーション管理されます。
-                <br />
-                右上のボタンから手動でスナップショットを作成することもできます。
+                編集があると1時間ごとに自動で保存され、古い履歴から順に最大
+                {MAX_HISTORY_SNAPSHOTS}件まで管理されます。画像データは重複保存されないため容量を抑えます。
               </p>
             </div>
           ) : (
@@ -197,25 +196,25 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                             {formatDateTime(snap.createdAt)}
                           </span>
                           <span
-                            className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                            className={`text-[11px] font-medium ${
                               snap.reason === 'auto'
-                                ? 'border-slate-200 bg-slate-100 text-slate-600'
+                                ? 'text-slate-500'
                                 : isAdult
-                                  ? 'border-rose-200 bg-rose-50 text-rose-700'
-                                  : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                  ? 'text-rose-700'
+                                  : 'text-emerald-700'
                             }`}
                           >
                             {snap.reason === 'auto' ? '定期自動' : '手動保存'}
                           </span>
                           {index === 0 && (
-                            <span className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-700">
-                              最新
+                            <span className="text-[11px] font-semibold text-slate-700">
+                              · 最新
                             </span>
                           )}
                         </div>
 
                         <div className="font-code text-[11px] text-slate-400 truncate">
-                          {HISTORY_DIR_NAME}/{snap.filename}
+                          {snap.filename}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-600">
@@ -243,18 +242,28 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                           onClick={() =>
                             setConfirmRestoreId(isConfirming ? null : snap.id)
                           }
-                          className="flex items-center gap-1 rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+                          className="flex min-h-[38px] items-center gap-1 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors"
                         >
-                          <RotateCcw className="h-3 w-3" />
+                          <RotateCcw className="h-3.5 w-3.5" />
                           <span>復元</span>
                         </button>
+                        {shareSupported && (
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadSnapshot(snap, true)}
+                            title={`${snap.filename} を共有 / ファイルに保存`}
+                            className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors"
+                          >
+                            <Share2 className="h-4 w-4" />
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => handleDownloadSnapshot(snap)}
+                          onClick={() => handleDownloadSnapshot(snap, false)}
                           title={`${snap.filename} をダウンロード`}
-                          className="rounded border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-800 transition-colors"
+                          className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-800 transition-colors"
                         >
-                          <Download className="h-3.5 w-3.5" />
+                          <Download className="h-4 w-4" />
                         </button>
                         <button
                           type="button"
@@ -263,23 +272,23 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                             onDeleteSnapshot(snap.id);
                           }}
                           title="このスナップショットを削除"
-                          className="rounded border border-slate-200 bg-white p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 transition-colors"
+                          className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-md border border-slate-200 bg-white text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 transition-colors"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
                     </div>
 
                     {isConfirming && (
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] text-amber-900">
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50/80 px-3 py-2.5 text-xs text-amber-900">
                         <span>
                           現在の作業内容をこの時点のスナップショットで上書き復元しますか？
                         </span>
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
                             onClick={() => setConfirmRestoreId(null)}
-                            className="rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+                            className="min-h-[36px] rounded border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
                           >
                             キャンセル
                           </button>
@@ -289,7 +298,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                               setConfirmRestoreId(null);
                               onRestoreSnapshot(snap);
                             }}
-                            className={`rounded px-2.5 py-1 text-[11px] font-medium text-white ${
+                            className={`min-h-[36px] rounded px-3 py-1 text-xs font-medium text-white ${
                               isAdult
                                 ? 'bg-rose-700 hover:bg-rose-800'
                                 : 'bg-slate-800 hover:bg-slate-900'
@@ -308,23 +317,23 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/60 px-5 py-2.5 text-[11px] text-slate-500">
-          <span>※ PWA ストレージ容量保護のため、古い履歴から自動で削除されます</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/60 px-4 sm:px-5 py-3 pb-safe text-[11px] text-slate-500">
+          <span>※ プロジェクトごとに最大{MAX_HISTORY_SNAPSHOTS}件を保持します</span>
           <div className="flex items-center gap-2 shrink-0">
             {onOpenBackupImport && (
               <button
                 type="button"
                 onClick={onOpenBackupImport}
-                className="flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
                 <Archive className="h-3.5 w-3.5 text-slate-500" />
-                <span>ファイルから読み込み (.zip/.json)...</span>
+                <span>ファイルから読み込み...</span>
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
-              className="rounded-md border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="min-h-[38px] rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               閉じる
             </button>

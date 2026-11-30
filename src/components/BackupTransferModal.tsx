@@ -6,6 +6,7 @@ import {
   Download,
   FileJson,
   FolderArchive,
+  FolderPlus,
   HardDrive,
   Loader2,
   Share2,
@@ -29,6 +30,7 @@ import {
 } from '../utils/workspaceBackup';
 
 export interface BackupImportOptions {
+  importMode: 'overwrite' | 'new_project';
   createSafetySnapshot: boolean;
   disconnectFolderBeforeApply: boolean;
 }
@@ -66,7 +68,6 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
   workspace,
   activeMode,
   storageMode,
-  directoryName,
   initialTab = 'export',
   onClose,
   onBeforeExport,
@@ -80,12 +81,11 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
   } | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [parsedPreview, setParsedPreview] = useState<ParsedBackupPackage | null>(null);
+  const [importMode, setImportMode] = useState<'overwrite' | 'new_project'>('overwrite');
   const [createSafetySnapshot, setCreateSafetySnapshot] = useState(true);
-  const [disconnectFolderBeforeApply, setDisconnectFolderBeforeApply] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isAdult = activeMode === 'adult';
-  const isFilesystem = storageMode === 'filesystem';
   const shareSupported = useMemo(() => canShareBackupFiles(), []);
   const currentCounts = useMemo(() => countWorkspaceAssets(workspace), [workspace]);
 
@@ -95,8 +95,8 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
       setFeedback(null);
       setIsDragOver(false);
       setParsedPreview(null);
+      setImportMode('overwrite');
       setCreateSafetySnapshot(true);
-      setDisconnectFolderBeforeApply(false);
       return;
     }
     setActiveTab(initialTab);
@@ -113,7 +113,7 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
 
   const handleExport = async (format: 'zip' | 'json', viaShare = false) => {
     if (busyAction) return;
-    setBusyAction(format);
+    setBusyAction(`${format}-${viaShare ? 'share' : 'dl'}`);
     setFeedback(null);
     try {
       if (onBeforeExport) {
@@ -139,7 +139,7 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
         if (shareResult === 'shared') {
           setFeedback({
             kind: 'success',
-            text: `「${filename}」（${formatBackupByteSize(blob.size)}）を共有しました。`,
+            text: `「${filename}」（${formatBackupByteSize(blob.size)}）を共有シートへ渡しました。`,
           });
           return;
         }
@@ -190,8 +190,9 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
     setFeedback(null);
     try {
       const result = await onImportWorkspace(parsedPreview, {
-        createSafetySnapshot,
-        disconnectFolderBeforeApply: isFilesystem && disconnectFolderBeforeApply,
+        importMode,
+        createSafetySnapshot: importMode === 'overwrite' ? createSafetySnapshot : false,
+        disconnectFolderBeforeApply: false,
       });
       if (!result.ok) {
         setFeedback({
@@ -206,7 +207,7 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/45 sm:p-4 backdrop-blur-xs"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !busyAction) onClose();
       }}
@@ -215,10 +216,10 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="backup-transfer-modal-title"
-        className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
+        className="flex max-h-[92dvh] sm:max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl sm:rounded-xl border border-slate-200 bg-white shadow-xl"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-slate-200 px-4 sm:px-5 py-3">
           <div className="flex items-center gap-2 min-w-0">
             <Archive
               className={`h-4 w-4 shrink-0 ${isAdult ? 'text-rose-700' : 'text-slate-700'}`}
@@ -228,10 +229,10 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
                 id="backup-transfer-modal-title"
                 className="truncate text-sm font-semibold text-slate-900"
               >
-                共通バックアップ書き出し・読み込み（.zip / .json）
+                PC ⇄ モバイル ローカル移行・バックアップ
               </h2>
               <p className="text-[11px] text-slate-500">
-                PC・タブレット・スマホ間のローカル移行と丸ごとバックアップ（完全オフライン処理）
+                PC版と100%互換の .zip / .foliocraft.json / snapshot_*.json に対応（完全ローカル処理）
               </p>
             </div>
           </div>
@@ -240,14 +241,14 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
             disabled={!!busyAction}
             onClick={onClose}
             aria-label="閉じる"
-            className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40"
+            className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Tab Bar */}
-        <div className="flex border-b border-slate-200 bg-slate-50/70 px-5">
+        <div className="grid grid-cols-2 border-b border-slate-200 bg-slate-50/70 px-3 sm:px-5">
           <button
             type="button"
             disabled={!!busyAction}
@@ -255,7 +256,7 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
               setActiveTab('export');
               setFeedback(null);
             }}
-            className={`flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition-colors ${
+            className={`flex min-h-[44px] items-center justify-center gap-1.5 border-b-2 px-3 py-2 text-xs font-semibold transition-colors ${
               activeTab === 'export'
                 ? isAdult
                   ? 'border-rose-700 text-rose-800'
@@ -263,8 +264,8 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
                 : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
-            <Download className="h-3.5 w-3.5" />
-            <span>書き出し（バックアップ作成）</span>
+            <Download className="h-4 w-4" />
+            <span>書き出し（バックアップ）</span>
           </button>
           <button
             type="button"
@@ -273,7 +274,7 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
               setActiveTab('import');
               setFeedback(null);
             }}
-            className={`flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition-colors ${
+            className={`flex min-h-[44px] items-center justify-center gap-1.5 border-b-2 px-3 py-2 text-xs font-semibold transition-colors ${
               activeTab === 'import'
                 ? isAdult
                   ? 'border-rose-700 text-rose-800'
@@ -281,13 +282,13 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
                 : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
-            <Upload className="h-3.5 w-3.5" />
-            <span>読み込み（復元・他端末から移行）</span>
+            <Upload className="h-4 w-4" />
+            <span>読み込み（PCから移行）</span>
           </button>
         </div>
 
         {/* Body */}
-        <div className="flex-1 space-y-4 overflow-y-auto p-5">
+        <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
           {feedback && (
             <div
               className={`flex items-start gap-2 rounded-lg border px-3.5 py-2.5 text-xs leading-relaxed ${
@@ -317,7 +318,7 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
               <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-[11px] font-medium text-slate-500">書き出し対象</div>
+                    <div className="text-[11px] font-medium text-slate-500">書き出し対象プロジェクト</div>
                     <div className="truncate text-sm font-semibold text-slate-900">
                       {workspace.project.title}
                     </div>
@@ -325,9 +326,7 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
                   <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
                     <HardDrive className="h-3.5 w-3.5 text-slate-500" />
                     <span>
-                      {isFilesystem
-                        ? `フォルダ連携中: ${directoryName ?? ''}`
-                        : 'ブラウザ内保存（IndexedDB）'}
+                      {storageMode === 'indexeddb' ? '端末内 IndexedDB' : 'ローカル保存'}
                     </span>
                   </div>
                 </div>
@@ -361,63 +360,62 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
 
               {/* ZIP Export Card (Recommended) */}
               <div className="rounded-lg border border-slate-200 bg-white p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <FolderArchive
-                      className={`mt-0.5 h-5 w-5 shrink-0 ${
-                        isAdult ? 'text-rose-700' : 'text-slate-700'
-                      }`}
-                    />
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-xs font-semibold text-slate-900">
-                          ZIP パッケージで書き出し（.zip）
-                        </h3>
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                            isAdult
-                              ? 'bg-rose-100 text-rose-800'
-                              : 'bg-slate-800 text-white'
-                          }`}
-                        >
-                          推奨・PCフォルダ互換
-                        </span>
-                      </div>
-                      <p className="text-[11px] leading-relaxed text-slate-600">
-                        PC 版の連携フォルダ構成（<span className="font-code">project.json</span> /{' '}
-                        <span className="font-code">scenes/</span> /{' '}
-                        <span className="font-code">characters/</span> 等）をそのまま圧縮して書き出します。PC で解凍すればそのまま「フォルダ連携」で開けるほか、モバイル版への移行にも最適です。
-                      </p>
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <FolderArchive
+                    className={`mt-0.5 h-5 w-5 shrink-0 ${
+                      isAdult ? 'text-rose-700' : 'text-slate-700'
+                    }`}
+                  />
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-xs font-semibold text-slate-900">
+                        ZIP パッケージ（.zip）— PC版フォルダ完全互換
+                      </h3>
                     </div>
+                    <p className="text-[11px] leading-relaxed text-slate-600">
+                      PC版の構成（<span className="font-code">project.json</span> /{' '}
+                      <span className="font-code">scenes/</span> /{' '}
+                      <span className="font-code">characters/</span> 等）をそのまま圧縮します。PCで解凍しても、そのままPC版・モバイル版へ読み込んでもデータ欠損なく往復できます。
+                    </p>
                   </div>
                 </div>
-                <div className="mt-3 flex flex-wrap items-center gap-2 pl-7">
-                  <button
-                    type="button"
-                    disabled={!!busyAction}
-                    onClick={() => void handleExport('zip', false)}
-                    className={`flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-medium text-white transition-colors disabled:opacity-50 ${
-                      isAdult ? 'bg-rose-700 hover:bg-rose-800' : 'bg-slate-800 hover:bg-slate-900'
-                    }`}
-                  >
-                    {busyAction === 'zip' ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Download className="h-3.5 w-3.5" />
-                    )}
-                    <span>.zip をダウンロード</span>
-                  </button>
+                <div className="mt-3 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2 sm:pl-7">
                   {shareSupported && (
                     <button
                       type="button"
                       disabled={!!busyAction}
                       onClick={() => void handleExport('zip', true)}
-                      className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                      className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white transition-colors disabled:opacity-50 ${
+                        isAdult ? 'bg-rose-700 hover:bg-rose-800' : 'bg-slate-800 hover:bg-slate-900'
+                      }`}
                     >
-                      <Share2 className="h-3.5 w-3.5" />
-                      <span>共有（AirDrop / ファイル保存）</span>
+                      {busyAction === 'zip-share' ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Share2 className="h-4 w-4" />
+                      )}
+                      <span>.zip を共有（AirDrop / ファイルに保存）</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    disabled={!!busyAction}
+                    onClick={() => void handleExport('zip', false)}
+                    className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-xs font-medium transition-colors disabled:opacity-50 ${
+                      shareSupported
+                        ? 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                        : isAdult
+                          ? 'bg-rose-700 text-white hover:bg-rose-800'
+                          : 'bg-slate-800 text-white hover:bg-slate-900'
+                    }`}
+                  >
+                    {busyAction === 'zip-dl' ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Download className="h-4 w-4" />
+                    )}
+                    <span>.zip をダウンロード</span>
+                  </button>
                 </div>
               </div>
 
@@ -427,38 +425,43 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
                   <FileJson className="mt-0.5 h-5 w-5 shrink-0 text-slate-600" />
                   <div className="min-w-0 space-y-1">
                     <h3 className="text-xs font-semibold text-slate-900">
-                      単一バックアップ JSON で書き出し（.foliocraft.json）
+                      単一バックアップ JSON（.foliocraft.json）
                     </h3>
                     <p className="text-[11px] leading-relaxed text-slate-600">
-                      全設定・本文・画像・ネームを 1 つの JSON ファイルにまとめて保存します。既存の履歴スナップショット（<span className="font-code">snapshot_*.json</span>）と同じデータ構造で、モバイル版や別ブラウザへの手軽な受け渡しに使えます。
+                      全設定・本文・画像・ネームを 1 ファイルにまとめます。既存の{' '}
+                      <span className="font-code">snapshot_*.json</span> と同一互換構造です。
                     </p>
                   </div>
                 </div>
-                <div className="mt-3 flex flex-wrap items-center gap-2 pl-7">
-                  <button
-                    type="button"
-                    disabled={!!busyAction}
-                    onClick={() => void handleExport('json', false)}
-                    className="flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
-                  >
-                    {busyAction === 'json' ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Download className="h-3.5 w-3.5" />
-                    )}
-                    <span>.foliocraft.json をダウンロード</span>
-                  </button>
+                <div className="mt-3 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2 sm:pl-7">
                   {shareSupported && (
                     <button
                       type="button"
                       disabled={!!busyAction}
                       onClick={() => void handleExport('json', true)}
-                      className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                      className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
                     >
-                      <Share2 className="h-3.5 w-3.5" />
-                      <span>共有</span>
+                      {busyAction === 'json-share' ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Share2 className="h-4 w-4" />
+                      )}
+                      <span>.json を共有（AirDrop / ファイル保存）</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    disabled={!!busyAction}
+                    onClick={() => void handleExport('json', false)}
+                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    {busyAction === 'json-dl' ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Download className="h-4 w-4" />
+                    )}
+                    <span>.foliocraft.json をダウンロード</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -500,10 +503,10 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
                     <Upload className="h-8 w-8 text-slate-400" />
                   )}
                   <p className="mt-3 text-xs font-semibold text-slate-800">
-                    バックアップファイルをドラッグ＆ドロップ、または選択
+                    ファイルを選択して内容を確認（読み込み前にプレビュー表示）
                   </p>
                   <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-                    対応形式: <span className="font-code">.zip</span>（FolioCraft ZIP / PCプロジェクトフォルダ圧縮ZIP）、
+                    対応形式: <span className="font-code">.zip</span>（PC版プロジェクトフォルダ圧縮 / FolioCraft ZIP）、
                     <span className="font-code">.foliocraft.json</span>、
                     <span className="font-code">snapshot_*.json</span>
                   </p>
@@ -511,11 +514,11 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
                     type="button"
                     disabled={!!busyAction}
                     onClick={() => fileInputRef.current?.click()}
-                    className={`mt-4 rounded-md px-4 py-2 text-xs font-medium text-white transition-colors disabled:opacity-50 ${
+                    className={`mt-4 min-h-[44px] rounded-lg px-5 py-2.5 text-xs font-semibold text-white transition-colors disabled:opacity-50 ${
                       isAdult ? 'bg-rose-700 hover:bg-rose-800' : 'bg-slate-800 hover:bg-slate-900'
                     }`}
                   >
-                    ファイルを選択...
+                    ファイルアプリから選択...
                   </button>
                 </div>
               ) : (
@@ -524,20 +527,19 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
                   <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4 space-y-3">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-700">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                          <span className="font-semibold text-slate-700">
                             {formatBackupFormatLabel(parsedPreview.format)}
                           </span>
-                          <span className="font-code text-[11px] text-slate-500">
+                          <span>·</span>
+                          <span className="font-code">
                             {formatBackupByteSize(parsedPreview.fileSizeBytes)}
                           </span>
                           {formatDateTime(parsedPreview.exportedAt) && (
-                            <span className="text-[11px] text-slate-500">
-                              · {formatDateTime(parsedPreview.exportedAt)}
-                            </span>
+                            <span>· {formatDateTime(parsedPreview.exportedAt)}</span>
                           )}
                         </div>
-                        <h3 className="mt-1.5 truncate text-sm font-semibold text-slate-900">
+                        <h3 className="mt-1 truncate text-sm font-semibold text-slate-900">
                           {parsedPreview.projectTitle}
                         </h3>
                         <div className="font-code text-[11px] text-slate-400 truncate">
@@ -551,7 +553,7 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
                           setParsedPreview(null);
                           setFeedback(null);
                         }}
-                        className="rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100"
+                        className="min-h-[36px] rounded-md border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100"
                       >
                         別ファイルを選ぶ
                       </button>
@@ -624,67 +626,72 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
                     )}
                   </div>
 
-                  {/* Safety Options */}
-                  <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-3.5 text-xs">
-                    <label className="flex cursor-pointer items-start gap-2.5">
+                  {/* Destination & Safety Options */}
+                  <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-3.5 text-xs">
+                    <div className="text-[11px] font-semibold text-slate-700">読み込み先の選択</div>
+                    <label className="flex min-h-[44px] cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 p-2.5 hover:bg-slate-50">
                       <input
-                        type="checkbox"
-                        checked={createSafetySnapshot}
-                        onChange={(e) => setCreateSafetySnapshot(e.target.checked)}
-                        className="mt-0.5"
+                        type="radio"
+                        name="import-destination"
+                        checked={importMode === 'overwrite'}
+                        onChange={() => setImportMode('overwrite')}
+                        className="mt-1 h-4 w-4"
                       />
                       <span className="text-slate-700 leading-relaxed">
                         <span className="font-semibold text-slate-900">
-                          上書き前に現在の作業データを履歴へ自動退避する
+                          現在のプロジェクト「{workspace.project.title}」を上書き更新
                         </span>
                         <span className="block text-[11px] text-slate-500">
-                          取り違えた場合でも「履歴」モーダルから直前の状態へ即座に戻せます。
+                          PC側で進めた続きを反映する場合におすすめです。直前に現在の状態を履歴へ自動退避します。
                         </span>
                       </span>
                     </label>
 
-                    {isFilesystem && (
-                      <div className="mt-2 border-t border-slate-100 pt-2.5 space-y-1.5">
-                        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-900">
-                          <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                          <span>
-                            現在ローカルフォルダ「{directoryName}」と連携中です
+                    <label className="flex min-h-[44px] cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 p-2.5 hover:bg-slate-50">
+                      <input
+                        type="radio"
+                        name="import-destination"
+                        checked={importMode === 'new_project'}
+                        onChange={() => setImportMode('new_project')}
+                        className="mt-1 h-4 w-4"
+                      />
+                      <span className="text-slate-700 leading-relaxed">
+                        <span className="font-semibold text-slate-900 flex items-center gap-1">
+                          <FolderPlus className="h-3.5 w-3.5 text-slate-600" />
+                          端末内の別プロジェクトとして新規追加
+                        </span>
+                        <span className="block text-[11px] text-slate-500">
+                          現在のプロジェクトはそのまま残し、ローカルプロジェクト一覧に新しい作品として追加します。
+                        </span>
+                      </span>
+                    </label>
+
+                    {importMode === 'overwrite' && (
+                      <label className="flex cursor-pointer items-start gap-2.5 border-t border-slate-100 pt-2.5">
+                        <input
+                          type="checkbox"
+                          checked={createSafetySnapshot}
+                          onChange={(e) => setCreateSafetySnapshot(e.target.checked)}
+                          className="mt-0.5 h-4 w-4"
+                        />
+                        <span className="text-slate-700 leading-relaxed">
+                          <span className="font-semibold text-slate-900">
+                            実行直前に現在の作業データを履歴スナップショットへ自動退避する（推奨）
                           </span>
-                        </div>
-                        <label className="flex cursor-pointer items-start gap-2 pl-1">
-                          <input
-                            type="radio"
-                            name="backup-folder-target"
-                            checked={!disconnectFolderBeforeApply}
-                            onChange={() => setDisconnectFolderBeforeApply(false)}
-                            className="mt-0.5"
-                          />
-                          <span className="text-[11px] text-slate-700">
-                            連携中のフォルダ「{directoryName}」にもこの内容で上書き反映する（他端末で編集した続きを反映する場合）
+                          <span className="block text-[11px] text-slate-500">
+                            誤って読み込んだ場合でも「履歴」から直前の状態へすぐ戻せます。
                           </span>
-                        </label>
-                        <label className="flex cursor-pointer items-start gap-2 pl-1">
-                          <input
-                            type="radio"
-                            name="backup-folder-target"
-                            checked={disconnectFolderBeforeApply}
-                            onChange={() => setDisconnectFolderBeforeApply(true)}
-                            className="mt-0.5"
-                          />
-                          <span className="text-[11px] text-slate-700">
-                            フォルダ連携を解除してブラウザ内だけで開く（元のPCフォルダは変更しない）
-                          </span>
-                        </label>
-                      </div>
+                        </span>
+                      </label>
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-1">
                     <button
                       type="button"
                       disabled={!!busyAction}
                       onClick={() => setParsedPreview(null)}
-                      className="rounded-md border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      className="min-h-[44px] rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
                     >
                       キャンセル
                     </button>
@@ -692,16 +699,20 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
                       type="button"
                       disabled={!!busyAction}
                       onClick={() => void handleConfirmImport()}
-                      className={`flex items-center gap-1.5 rounded-md px-4 py-1.5 text-xs font-medium text-white transition-colors disabled:opacity-50 ${
+                      className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-5 py-2 text-xs font-semibold text-white transition-colors disabled:opacity-50 ${
                         isAdult ? 'bg-rose-700 hover:bg-rose-800' : 'bg-slate-800 hover:bg-slate-900'
                       }`}
                     >
                       {busyAction === 'import' ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <Loader2 className="h-4 w-4 animate-spin" />
                       ) : (
-                        <ShieldCheck className="h-3.5 w-3.5" />
+                        <ShieldCheck className="h-4 w-4" />
                       )}
-                      <span>この内容でプロジェクトを読み込む</span>
+                      <span>
+                        {importMode === 'new_project'
+                          ? '別プロジェクトとして追加して開く'
+                          : '現在の履歴へ退避して上書き読み込む'}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -711,13 +722,13 @@ export const BackupTransferModal: React.FC<BackupTransferModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50/60 px-5 py-2.5 text-[11px] text-slate-500">
-          <span>※ すべての書き出し・読み込みは端末内ローカルのみで完結します</span>
+        <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50/60 px-4 sm:px-5 py-3 pb-safe text-[11px] text-slate-500">
+          <span>※ すべて端末内ローカル処理（通信なし）</span>
           <button
             type="button"
             disabled={!!busyAction}
             onClick={onClose}
-            className="rounded-md border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            className="min-h-[38px] rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
           >
             閉じる
           </button>

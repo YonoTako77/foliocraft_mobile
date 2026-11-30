@@ -691,9 +691,38 @@ export async function composeMangaNamePageDataUrl(
 }
 
 function triggerDataUrlDownload(dataUrl: string, filename: string): void {
+  const safeName = filename.replace(/[\\/:*?"<>|]/g, '_');
+  try {
+    const commaIdx = dataUrl.indexOf(',');
+    if (commaIdx > 0) {
+      const header = dataUrl.slice(0, commaIdx);
+      const body = dataUrl.slice(commaIdx + 1);
+      const mimeMatch = /^data:([^;]+)/i.exec(header);
+      const mime = mimeMatch?.[1] || 'image/png';
+      const bin = atob(body);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = safeName;
+      link.rel = 'noopener';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      return;
+    }
+  } catch {
+    // Fallback to direct data URL link if Blob conversion fails
+  }
   const link = document.createElement('a');
   link.href = dataUrl;
-  link.download = filename.replace(/[\\/:*?"<>|]/g, '_');
+  link.download = safeName;
+  link.rel = 'noopener';
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Info, RotateCcw, X } from 'lucide-react';
+import { AlertTriangle, Archive, Info, RotateCcw, Smartphone, X } from 'lucide-react';
 import {
   STANDARD_CHARACTER_CATEGORIES,
   type ActiveMode,
@@ -70,6 +70,7 @@ import {
 import {
   AUTO_SNAPSHOT_INTERVAL_MS,
   HISTORY_DIR_NAME,
+  formatStorageErrorMessage,
   getCharacterFilename,
   getIdeaFilename,
   getIllustrationFilename,
@@ -87,6 +88,8 @@ import {
   triggerDownload,
   type DirectoryConnectResult,
   type FSDirectoryHandle,
+  type LocalProjectSummary,
+  type StorageDiagnostics,
 } from './utils/storageManager';
 import { HeaderBar } from './components/HeaderBar';
 import { HistoryModal } from './components/HistoryModal';
@@ -94,6 +97,10 @@ import {
   BackupTransferModal,
   type BackupImportOptions,
 } from './components/BackupTransferModal';
+import { LocalProjectsModal } from './components/LocalProjectsModal';
+import { MobileBottomNav, type MobileActiveTab } from './components/MobileBottomNav';
+import { usePWAInstall } from './hooks/usePWAInstall';
+import { useVirtualKeyboardOpen } from './hooks/useVirtualKeyboardOpen';
 import { TagManagerModal } from './components/TagManagerModal';
 import type { ParsedBackupPackage } from './utils/workspaceBackup';
 import { LeftTreePane } from './components/LeftTreePane';
@@ -211,6 +218,23 @@ export default function App() {
     pageIndex: number;
     nonce: number;
   } | null>(null);
+  const [localProjects, setLocalProjects] = useState<LocalProjectSummary[]>([]);
+  const [activeProjectId, setActiveProjectId] = useState<string>('');
+  const [storageDiagnostics, setStorageDiagnostics] = useState<StorageDiagnostics | null>(null);
+  const [localProjectsModal, setLocalProjectsModal] = useState<{
+    isOpen: boolean;
+    initialTab: 'projects' | 'storage';
+  }>({ isOpen: false, initialTab: 'projects' });
+  const [iosBannerDismissed, setIosBannerDismissed] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('fc_mobile_ios_banner_dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const { isIOSSafariTab } = usePWAInstall();
+  const virtualKeyboardOpen = useVirtualKeyboardOpen();
+
   const [historySnapshots, setHistorySnapshots] = useState<HistorySnapshot[]>([]);
   const [isSavingSnapshot, setIsSavingSnapshot] = useState(false);
 
@@ -227,17 +251,34 @@ export default function App() {
   const sessionStartedAtRef = useRef<number>(Date.now());
   const baselineFingerprintRef = useRef<string>('');
 
+  const refreshStorageDiagnostics = useCallback(async () => {
+    try {
+      const diag = await storageManager.getStorageDiagnostics();
+      setStorageDiagnostics(diag);
+    } catch {
+      // Ignore diagnostics failure
+    }
+  }, []);
+
   const performSave = useCallback(async () => {
     if (debounceTimerRef.current !== null) {
       window.clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
     }
 
-    setSaveStatus((prev) => ({ ...prev, state: 'saving' }));
+    setSaveStatus((prev) => ({ ...prev, state: 'saving', errorMessage: undefined }));
     try {
       const target = latestWorkspaceRef.current;
-      const { storageMode, directoryName } = await storageManager.save(target);
+      const { storageMode, directoryName, projectSummary } = await storageManager.save(target);
       const savedAt = new Date().toISOString();
+
+      if (projectSummary) {
+        setActiveProjectId(projectSummary.id);
+        setLocalProjects((prev) => {
+          const filtered = prev.filter((p) => p.id !== projectSummary.id);
+          return [projectSummary, ...filtered];
+        });
+      }
 
       setSaveStatus({
         state: 'saved',
@@ -246,12 +287,15 @@ export default function App() {
         lastSavedAt: savedAt,
         hasPendingChanges: false,
         nextAutoSaveAt: undefined,
+        errorMessage: undefined,
       });
-    } catch {
+    } catch (err: unknown) {
+      const errorMessage = formatStorageErrorMessage(err);
       setSaveStatus((prev) => ({
         ...prev,
         state: 'error',
         nextAutoSaveAt: undefined,
+        errorMessage,
       }));
     }
   }, []);
@@ -298,32 +342,42 @@ export default function App() {
     }
   }, []);
 
-  // Initial load from connected folder / IndexedDB / localStorage
+  // Initial load from IndexedDB multi-project store + request persistent storage
   useEffect(() => {
     let active = true;
     storageManager
       .load()
-      .then(({ workspace: loaded, storageMode, directoryName, pendingReconnectDirectoryName }) => {
-        if (!active) return;
-        applyLoadedWorkspace(loaded);
-        baselineFingerprintRef.current = JSON.stringify(loaded);
-        sessionStartedAtRef.current = Date.now();
-        setSaveStatus({
-          state: 'saved',
+      .then(
+        ({
+          workspace: loaded,
           storageMode,
-          directoryName,
-          lastSavedAt: new Date().toISOString(),
-          hasPendingChanges: false,
-        });
-        setPendingReconnectDir(pendingReconnectDirectoryName ?? null);
-        setHydrated(true);
-        void refreshHistory(true);
-      });
+          activeProjectId: loadedId,
+          projects: loadedProjects,
+        }) => {
+          if (!active) return;
+          applyLoadedWorkspace(loaded);
+          baselineFingerprintRef.current = JSON.stringify(loaded);
+          sessionStartedAtRef.current = Date.now();
+          setActiveProjectId(loadedId);
+          setLocalProjects(loadedProjects);
+          setSaveStatus({
+            state: 'saved',
+            storageMode,
+            lastSavedAt: new Date().toISOString(),
+            hasPendingChanges: false,
+          });
+          setHydrated(true);
+          void refreshHistory(true);
+          void storageManager
+            .requestPersistentStorage()
+            .then(() => refreshStorageDiagnostics());
+        }
+      );
     return () => {
       active = false;
       if (debounceTimerRef.current !== null) window.clearTimeout(debounceTimerRef.current);
     };
-  }, [applyLoadedWorkspace, refreshHistory]);
+  }, [applyLoadedWorkspace, refreshHistory, refreshStorageDiagnostics]);
 
   // Periodic automatic snapshot to history/ every 1 hour (only when workspace changed; max 5 rotation)
   useEffect(() => {
@@ -449,6 +503,30 @@ export default function App() {
       try {
         await flushPendingSave();
 
+        const imported = normalizeWorkspace(pkg.workspace);
+
+        if (options.importMode === 'new_project') {
+          const { projectId, workspace: savedWs, projects } =
+            await storageManager.importAsNewProject(imported);
+          applyLoadedWorkspace(savedWs);
+          setActiveProjectId(projectId);
+          setLocalProjects(projects);
+          baselineFingerprintRef.current = JSON.stringify(savedWs);
+          setSaveStatus({
+            state: 'saved',
+            storageMode: 'indexeddb',
+            lastSavedAt: new Date().toISOString(),
+            hasPendingChanges: false,
+          });
+          setBackupTransferModal((prev) => ({ ...prev, isOpen: false }));
+          await refreshHistory(true);
+          void refreshStorageDiagnostics();
+          setNoticeBanner(
+            `「${pkg.filename}」を新しいローカルプロジェクト「${savedWs.project.title}」として追加しました。`
+          );
+          return { ok: true };
+        }
+
         if (options.createSafetySnapshot) {
           try {
             const { snapshots } = await storageManager.saveHistorySnapshot(
@@ -457,44 +535,168 @@ export default function App() {
             );
             setHistorySnapshots(snapshots);
           } catch {
-            // Continue import even if optional safety snapshot fails (e.g. tight quota)
+            // Continue import even if optional safety snapshot fails
           }
         }
 
-        if (options.disconnectFolderBeforeApply) {
-          await storageManager.disconnectDirectory();
-          setPendingReconnectDir(null);
-        }
-
-        const imported = normalizeWorkspace(pkg.workspace);
         applyLoadedWorkspace(imported);
-        const { storageMode, directoryName } = await storageManager.save(imported);
+        const { storageMode, projectSummary } = await storageManager.save(imported);
+        if (projectSummary) {
+          setActiveProjectId(projectSummary.id);
+          setLocalProjects((prev) => [
+            projectSummary,
+            ...prev.filter((p) => p.id !== projectSummary.id),
+          ]);
+        }
         baselineFingerprintRef.current = JSON.stringify(imported);
         setSaveStatus({
           state: 'saved',
           storageMode,
-          directoryName,
           lastSavedAt: new Date().toISOString(),
           hasPendingChanges: false,
         });
         setBackupTransferModal((prev) => ({ ...prev, isOpen: false }));
         await refreshHistory(true);
+        void refreshStorageDiagnostics();
         setNoticeBanner(
-          storageMode === 'filesystem' && directoryName
-            ? `「${pkg.filename}」からプロジェクト「${imported.project.title}」を読み込み、フォルダ「${directoryName}」へ反映しました。`
-            : `「${pkg.filename}」からプロジェクト「${imported.project.title}」を読み込みました。`
+          `「${pkg.filename}」からプロジェクト「${imported.project.title}」を読み込みました（直前の状態は履歴へ退避済み）。`
         );
         return { ok: true };
       } catch (err: unknown) {
-        const message =
-          err instanceof Error
-            ? err.message
-            : 'バックアップからの読み込みに失敗しました。';
+        const message = formatStorageErrorMessage(err);
         return { ok: false, error: message };
       }
     },
-    [applyLoadedWorkspace, flushPendingSave, refreshHistory]
+    [applyLoadedWorkspace, flushPendingSave, refreshHistory, refreshStorageDiagnostics]
   );
+
+  // Local multi-project handlers (IndexedDB)
+  const handleSwitchLocalProject = useCallback(
+    async (projectId: string) => {
+      await flushPendingSave();
+      const { workspace: nextWs, activeProjectId: nextId, projects } =
+        await storageManager.switchProject(projectId);
+      applyLoadedWorkspace(nextWs);
+      setActiveProjectId(nextId);
+      setLocalProjects(projects);
+      baselineFingerprintRef.current = JSON.stringify(nextWs);
+      setSaveStatus({
+        state: 'saved',
+        storageMode: 'indexeddb',
+        lastSavedAt: new Date().toISOString(),
+        hasPendingChanges: false,
+      });
+      await refreshHistory(true);
+      void refreshStorageDiagnostics();
+    },
+    [applyLoadedWorkspace, flushPendingSave, refreshHistory, refreshStorageDiagnostics]
+  );
+
+  const handleCreateLocalBlankProject = useCallback(
+    async (title: string) => {
+      await flushPendingSave();
+      const nextWs = createWorkspaceFromTemplate({
+        title,
+        template: 'minimal',
+        activeMode: latestWorkspaceRef.current.project.activeMode,
+      });
+      const { projectId, workspace: savedWs, projects } =
+        await storageManager.createLocalProject(nextWs);
+      applyLoadedWorkspace(savedWs);
+      setActiveProjectId(projectId);
+      setLocalProjects(projects);
+      baselineFingerprintRef.current = JSON.stringify(savedWs);
+      setSaveStatus({
+        state: 'saved',
+        storageMode: 'indexeddb',
+        lastSavedAt: new Date().toISOString(),
+        hasPendingChanges: false,
+      });
+      await refreshHistory(true);
+      void refreshStorageDiagnostics();
+      setNoticeBanner(`新規プロジェクト「${savedWs.project.title}」を端末内に作成しました。`);
+    },
+    [applyLoadedWorkspace, flushPendingSave, refreshHistory, refreshStorageDiagnostics]
+  );
+
+  const handleCreateLocalSampleProject = useCallback(async () => {
+    await flushPendingSave();
+    const nextWs = createWorkspaceFromTemplate({
+      title: 'サンプル作品',
+      template: 'sample',
+      activeMode: latestWorkspaceRef.current.project.activeMode,
+    });
+    const { projectId, workspace: savedWs, projects } =
+      await storageManager.createLocalProject(nextWs);
+    applyLoadedWorkspace(savedWs);
+    setActiveProjectId(projectId);
+    setLocalProjects(projects);
+    baselineFingerprintRef.current = JSON.stringify(savedWs);
+    setSaveStatus({
+      state: 'saved',
+      storageMode: 'indexeddb',
+      lastSavedAt: new Date().toISOString(),
+      hasPendingChanges: false,
+    });
+    await refreshHistory(true);
+    void refreshStorageDiagnostics();
+  }, [applyLoadedWorkspace, flushPendingSave, refreshHistory, refreshStorageDiagnostics]);
+
+  const handleDuplicateLocalProject = useCallback(
+    async (projectId: string) => {
+      await flushPendingSave();
+      const { projectId: newId, workspace: savedWs, projects } =
+        await storageManager.duplicateProject(projectId);
+      applyLoadedWorkspace(savedWs);
+      setActiveProjectId(newId);
+      setLocalProjects(projects);
+      baselineFingerprintRef.current = JSON.stringify(savedWs);
+      await refreshHistory(true);
+      void refreshStorageDiagnostics();
+    },
+    [applyLoadedWorkspace, flushPendingSave, refreshHistory, refreshStorageDiagnostics]
+  );
+
+  const handleRenameLocalProject = useCallback(
+    async (projectId: string, newTitle: string) => {
+      const projects = await storageManager.renameProject(projectId, newTitle);
+      setLocalProjects(projects);
+      if (projectId === activeProjectId) {
+        skipNextSaveEffectRef.current = true;
+        setWorkspace((prev) => ({
+          ...prev,
+          project: { ...prev.project, title: newTitle },
+        }));
+      }
+    },
+    [activeProjectId]
+  );
+
+  const handleDeleteLocalProject = useCallback(
+    async (projectId: string) => {
+      const { activeProjectId: nextId, workspace: nextWs, projects } =
+        await storageManager.deleteLocalProject(projectId);
+      setLocalProjects(projects);
+      if (nextId !== activeProjectId || projectId === activeProjectId) {
+        applyLoadedWorkspace(nextWs);
+        setActiveProjectId(nextId);
+        baselineFingerprintRef.current = JSON.stringify(nextWs);
+        await refreshHistory(true);
+      }
+      void refreshStorageDiagnostics();
+    },
+    [activeProjectId, applyLoadedWorkspace, refreshHistory, refreshStorageDiagnostics]
+  );
+
+  const handleRequestPersistentStorage = useCallback(async () => {
+    const res = await storageManager.requestPersistentStorage();
+    await refreshStorageDiagnostics();
+    setNoticeBanner(
+      res.persisted
+        ? 'ストレージの永続化（削除保護）が有効になりました。'
+        : 'ブラウザのポリシーにより自動永続化は保留されました。ホーム画面へ追加（PWA）すると保護されやすくなります。'
+    );
+  }, [refreshStorageDiagnostics]);
 
   // Flush pending debounced edits immediately when switching apps / hiding tab / leaving page
   useEffect(() => {
@@ -548,7 +750,7 @@ export default function App() {
   useEffect(() => {
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', activeMode === 'adult' ? '#be123c' : '#334155');
+      meta.setAttribute('content', activeMode === 'adult' ? '#be123c' : '#115e59');
     }
   }, [activeMode]);
 
@@ -756,11 +958,11 @@ export default function App() {
   const handleDisconnectFolder = async () => {
     await flushPendingSave();
     await storageManager.disconnectDirectory();
-    const mode = await saveWorkspaceToBrowser(latestWorkspaceRef.current);
+    const { storageMode } = await saveWorkspaceToBrowser(latestWorkspaceRef.current);
     setPendingReconnectDir(null);
     setSaveStatus({
       state: 'saved',
-      storageMode: mode,
+      storageMode,
       lastSavedAt: new Date().toISOString(),
       hasPendingChanges: false,
     });
@@ -4261,10 +4463,42 @@ export default function App() {
     [workspace.ideas, workspace.illustrations, activeMode]
   );
 
+  const mobileActiveTab: MobileActiveTab =
+    showLeftPane && isLeftOverlay
+      ? 'tree'
+      : showRightPane && isRightOverlay
+        ? 'inspector'
+        : 'editor';
+
+  const handleSelectMobileTab = (tab: MobileActiveTab) => {
+    if (tab === 'tree') {
+      if (focusMode) setFocusMode(false);
+      setLeftPaneOpen(true);
+      setRightPaneOpen(false);
+    } else if (tab === 'inspector') {
+      if (focusMode) setFocusMode(false);
+      setRightPaneOpen(true);
+      setLeftPaneOpen(false);
+    } else {
+      setLeftPaneOpen(false);
+      setRightPaneOpen(false);
+    }
+  };
+
+  const dismissIosBanner = () => {
+    setIosBannerDismissed(true);
+    try {
+      sessionStorage.setItem('fc_mobile_ios_banner_dismissed', '1');
+    } catch {
+      // Ignore storage restriction
+    }
+  };
+
   return (
     <div className="flex h-dvh w-screen flex-col overflow-hidden bg-slate-50 text-slate-900">
       <HeaderBar
         projectTitle={workspace.project.title}
+        projectCount={Math.max(1, localProjects.length)}
         onChangeProjectTitle={(title) =>
           setWorkspace((prev) => ({
             ...prev,
@@ -4275,12 +4509,9 @@ export default function App() {
         onToggleMode={handleToggleMode}
         saveStatus={saveStatus}
         onSaveNow={() => void performSave()}
-        pendingReconnectDirectoryName={pendingReconnectDir}
-        onConnectFolder={() => void handleConnectFolder()}
-        onReconnectFolder={() => void handleReconnectFolder()}
-        onDisconnectFolder={() => void handleDisconnectFolder()}
-        onRequestNewProject={() => setIsNewProjectModalOpen(true)}
-        onRequestResetBrowserProject={() => setIsResetBrowserModalOpen(true)}
+        onOpenLocalProjects={(tab = 'projects') => {
+          setLocalProjectsModal({ isOpen: true, initialTab: tab });
+        }}
         onExportCurrentScene={handleExportCurrentScene}
         onExportAllScenes={handleExportAllScenes}
         hasActiveScene={!!activeScene}
@@ -4312,26 +4543,68 @@ export default function App() {
         onToggleRightPane={handleToggleRightPane}
       />
 
-      {pendingReconnectDir && saveStatus.storageMode !== 'filesystem' && !noticeBanner && (
-        <div className="flex items-center justify-between border-b border-amber-200 bg-amber-50/80 px-4 py-1.5 text-xs text-amber-900">
-          <div className="flex items-center gap-2 min-w-0">
-            <Info className="h-3.5 w-3.5 text-amber-700 shrink-0" />
-            <span className="truncate">
-              前回の同期フォルダ「{pendingReconnectDir}」へのアクセス権限が保留中です。再接続するとディスク同期を再開できます。
+      {/* Explicit Storage Error Banner (Never fails silently on quota/write error) */}
+      {saveStatus.state === 'error' && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-300 bg-rose-50 px-3 sm:px-4 py-2 text-xs text-rose-950"
+        >
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+            <span className="leading-relaxed">
+              {saveStatus.errorMessage ||
+                '端末への保存に失敗しました。空き容量を確認するか、バックアップを書き出してください。'}
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => void handleReconnectFolder()}
-              className="rounded border border-amber-300 bg-white px-2.5 py-0.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100"
+              onClick={() => void performSave()}
+              className="min-h-[32px] rounded border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-100"
             >
-              フォルダに再接続
+              再試行
             </button>
             <button
               type="button"
-              onClick={() => setPendingReconnectDir(null)}
-              className="rounded p-0.5 text-amber-700 hover:bg-amber-100"
+              onClick={() => setBackupTransferModal({ isOpen: true, initialTab: 'export' })}
+              className="flex min-h-[32px] items-center gap-1 rounded bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-800"
+            >
+              <Archive className="h-3 w-3" />
+              <span>バックアップ書出</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Calm, Dismissible iOS / iPadOS Normal Safari Tab Guidance */}
+      {isIOSSafariTab && !iosBannerDismissed && saveStatus.state !== 'error' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50/90 px-3 sm:px-4 py-1.5 text-[11px] text-amber-950">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <Smartphone className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+            <span className="truncate sm:whitespace-normal">
+              Safari通常タブは7日間未アクセスで削除リスクがあります。ホーム画面追加（PWA）時は保存領域が別になるため、先にバックアップ書出→PWA側へ読込してください。
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setBackupTransferModal({ isOpen: true, initialTab: 'export' })}
+              className="min-h-[30px] rounded border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+            >
+              バックアップ
+            </button>
+            <button
+              type="button"
+              onClick={() => setLocalProjectsModal({ isOpen: true, initialTab: 'storage' })}
+              className="min-h-[30px] rounded border border-amber-200 bg-amber-100/60 px-2 py-0.5 text-[11px] font-medium text-amber-900 hover:bg-amber-100"
+            >
+              詳細
+            </button>
+            <button
+              type="button"
+              onClick={dismissIosBanner}
+              aria-label="案内を閉じる"
+              className="flex h-7 w-7 items-center justify-center rounded text-amber-700 hover:bg-amber-100"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -4340,15 +4613,16 @@ export default function App() {
       )}
 
       {noticeBanner && (
-        <div className="flex items-center justify-between border-b border-slate-200 bg-slate-100 px-4 py-1.5 text-xs text-slate-700">
-          <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between border-b border-slate-200 bg-slate-100 px-3 sm:px-4 py-1.5 text-xs text-slate-700">
+          <div className="flex items-center gap-2 min-w-0">
             <Info className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-            <span>{noticeBanner}</span>
+            <span className="truncate">{noticeBanner}</span>
           </div>
           <button
             type="button"
             onClick={() => setNoticeBanner(null)}
-            className="rounded p-0.5 text-slate-500 hover:bg-slate-200"
+            aria-label="通知を閉じる"
+            className="flex h-7 w-7 items-center justify-center rounded text-slate-500 hover:bg-slate-200 shrink-0"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -4356,7 +4630,11 @@ export default function App() {
       )}
 
       {/* Main 3-Pane Workspace */}
-      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+      <div
+        className={`relative flex min-h-0 flex-1 overflow-hidden ${
+          !virtualKeyboardOpen ? 'pb-14 md:pb-0' : ''
+        }`}
+      >
         {/* Left Pane: Docked Inline (wide / medium) */}
         {showLeftPane && !isLeftOverlay && leftTreeElement}
 
@@ -4640,13 +4918,23 @@ export default function App() {
         )}
       </div>
 
+      <MobileBottomNav
+        activeTab={mobileActiveTab}
+        activeMode={activeMode}
+        hidden={virtualKeyboardOpen}
+        hasStorageWarning={saveStatus.state === 'error' || isIOSSafariTab}
+        onSelectTab={handleSelectMobileTab}
+        onOpenBackup={() => setBackupTransferModal({ isOpen: true, initialTab: 'export' })}
+        onOpenProjects={() => setLocalProjectsModal({ isOpen: true, initialTab: 'projects' })}
+      />
+
       <OfflineIndicator />
 
       {deletedCharacterUndo && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg border border-slate-700 bg-slate-900/95 px-4 py-2.5 text-xs text-white shadow-lg"
+          className="fixed bottom-16 md:bottom-4 left-1/2 z-40 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-3 rounded-lg border border-slate-700 bg-slate-900/95 px-4 py-2.5 text-xs text-white shadow-lg"
         >
           <span className="truncate">
             「{deletedCharacterUndo.deletedCharacter.common.name || deletedCharacterUndo.deletedCharacter.id}」を削除しました
@@ -4679,7 +4967,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg border border-slate-700 bg-slate-900/95 px-4 py-2.5 text-xs text-white shadow-lg"
+          className="fixed bottom-16 md:bottom-4 left-1/2 z-40 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-3 rounded-lg border border-slate-700 bg-slate-900/95 px-4 py-2.5 text-xs text-white shadow-lg"
         >
           <span className="truncate">{tagUndoSnapshot.description}</span>
           <button
@@ -4761,6 +5049,38 @@ export default function App() {
           setIsHistoryModalOpen(false);
           setBackupTransferModal({ isOpen: true, initialTab: 'import' });
         }}
+      />
+
+      <LocalProjectsModal
+        isOpen={localProjectsModal.isOpen}
+        activeMode={activeMode}
+        activeProjectId={activeProjectId}
+        projects={localProjects}
+        diagnostics={storageDiagnostics}
+        isIOSSafariTab={isIOSSafariTab}
+        initialTab={localProjectsModal.initialTab}
+        onClose={() => setLocalProjectsModal((prev) => ({ ...prev, isOpen: false }))}
+        onSwitchProject={handleSwitchLocalProject}
+        onCreateBlankProject={handleCreateLocalBlankProject}
+        onCreateSampleProject={handleCreateLocalSampleProject}
+        onDuplicateProject={handleDuplicateLocalProject}
+        onRenameProject={handleRenameLocalProject}
+        onDeleteProject={handleDeleteLocalProject}
+        onRequestPersist={handleRequestPersistentStorage}
+        onRefreshDiagnostics={refreshStorageDiagnostics}
+        onRunMediaGc={() => storageManager.gcOrphanedMediaBlobs()}
+        onOpenBackup={(tab) => setBackupTransferModal({ isOpen: true, initialTab: tab })}
+        onOpenHistory={() => {
+          setIsHistoryModalOpen(true);
+          void refreshHistory();
+        }}
+        onOpenTagManager={() => {
+          clearTagUndoTimer();
+          setIsTagManagerOpen(true);
+        }}
+        onOpenImageExport={() =>
+          setImageExportModal({ isOpen: true, preset: { scope: 'all' } })
+        }
       />
 
       <BackupTransferModal

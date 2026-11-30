@@ -26,6 +26,30 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Mobile & Tablet safe-area insets and touch ergonomics */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+@media (max-width: 767px) {
+  html,
+  body {
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Keep focused inputs visible above virtual keyboard */
+  input,
+  textarea,
+  select {
+    scroll-margin-bottom: 120px;
+  }
+}
+
 /* Vertical Japanese Manuscript Mode */
 .writing-vertical {
   writing-mode: vertical-rl;

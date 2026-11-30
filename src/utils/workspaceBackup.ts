@@ -880,7 +880,7 @@ export function triggerBlobDownload(filename: string, blob: Blob): void {
   document.body.removeChild(a);
   window.setTimeout(() => {
     URL.revokeObjectURL(url);
-  }, 5000);
+  }, 30_000);
 }
 
 export function canShareBackupFiles(): boolean {

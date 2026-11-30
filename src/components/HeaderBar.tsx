@@ -2,19 +2,15 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   Archive,
   ChevronDown,
+  Database,
   Download,
-  FolderOpen,
-  FolderPlus,
-  FolderSync,
-  HardDrive,
+  FolderKanban,
   History,
   Image as ImageIcon,
   PanelLeft,
   PanelRight,
-  RotateCcw,
   ShieldAlert,
   Tag,
-  Unlink,
 } from 'lucide-react';
 import type { ActiveMode, SaveStatus } from '../types/scenario';
 import { MAX_HISTORY_SNAPSHOTS } from '../utils/storageManager';
@@ -23,17 +19,13 @@ import { SaveStatusIndicator } from './SaveStatusIndicator';
 
 interface HeaderBarProps {
   projectTitle: string;
+  projectCount: number;
   onChangeProjectTitle: (title: string) => void;
   activeMode: ActiveMode;
   onToggleMode: (mode: ActiveMode) => void;
   saveStatus: SaveStatus;
   onSaveNow: () => void;
-  pendingReconnectDirectoryName?: string | null;
-  onConnectFolder: () => void;
-  onReconnectFolder: () => void;
-  onDisconnectFolder: () => void;
-  onRequestNewProject: () => void;
-  onRequestResetBrowserProject: () => void;
+  onOpenLocalProjects: (tab?: 'projects' | 'storage') => void;
   onExportCurrentScene: () => void;
   onExportAllScenes: () => void;
   hasActiveScene: boolean;
@@ -44,7 +36,7 @@ interface HeaderBarProps {
   onOpenImageExport?: () => void;
   historyCount: number;
   onOpenHistory: () => void;
-  onOpenBackupTransfer?: (tab: 'export' | 'import') => void;
+  onOpenBackupTransfer: (tab: 'export' | 'import') => void;
   tagCount?: number;
   onOpenTagManager?: () => void;
   leftPaneOpen: boolean;
@@ -55,17 +47,13 @@ interface HeaderBarProps {
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
   projectTitle,
+  projectCount,
   onChangeProjectTitle,
   activeMode,
   onToggleMode,
   saveStatus,
   onSaveNow,
-  pendingReconnectDirectoryName,
-  onConnectFolder,
-  onReconnectFolder,
-  onDisconnectFolder,
-  onRequestNewProject,
-  onRequestResetBrowserProject,
+  onOpenLocalProjects,
   onExportCurrentScene,
   onExportAllScenes,
   hasActiveScene,
@@ -85,14 +73,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onToggleRightPane,
 }) => {
   const [exportOpen, setExportOpen] = useState(false);
-  const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(projectTitle);
   const [isCompactHeader, setIsCompactHeader] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
   const exportRef = useRef<HTMLDivElement>(null);
-  const projectMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setTitleDraft(projectTitle);
@@ -108,16 +94,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   }, []);
 
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
+    const handleClickOutside = (e: PointerEvent) => {
       if (exportRef.current && !exportRef.current.contains(e.target as Node)) {
         setExportOpen(false);
       }
-      if (projectMenuRef.current && !projectMenuRef.current.contains(e.target as Node)) {
-        setProjectMenuOpen(false);
-      }
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('pointerdown', handleClickOutside);
+    return () => document.removeEventListener('pointerdown', handleClickOutside);
   }, []);
 
   const isAdult = activeMode === 'adult';
@@ -142,7 +125,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       aria-pressed={leftPaneOpen}
       aria-label="左パネル（プロジェクト構成）を開閉"
       title={leftPaneOpen ? '左パネルを閉じる' : '左パネル（プロジェクト構成）を開く'}
-      className={`flex items-center justify-center rounded-md border p-1.5 transition-colors shrink-0 ${
+      className={`flex min-h-[38px] min-w-[38px] items-center justify-center rounded-md border transition-colors shrink-0 ${
         leftPaneOpen
           ? isAdult
             ? 'border-rose-300 bg-rose-100/80 text-rose-800'
@@ -150,7 +133,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
       }`}
     >
-      <PanelLeft className="h-3.5 w-3.5" />
+      <PanelLeft className="h-4 w-4" />
     </button>
   );
 
@@ -161,7 +144,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       aria-pressed={rightPaneOpen}
       aria-label="右パネル（設定参照・校正・使い方）を開閉"
       title={rightPaneOpen ? '右パネルを閉じる' : '右パネル（設定参照・校正・使い方）を開く'}
-      className={`flex items-center justify-center rounded-md border p-1.5 transition-colors shrink-0 ${
+      className={`flex min-h-[38px] min-w-[38px] items-center justify-center rounded-md border transition-colors shrink-0 ${
         rightPaneOpen
           ? isAdult
             ? 'border-rose-300 bg-rose-100/80 text-rose-800'
@@ -169,220 +152,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
       }`}
     >
-      <PanelRight className="h-3.5 w-3.5" />
+      <PanelRight className="h-4 w-4" />
     </button>
   );
 
-  const renderTitleBlock = () => (
-    <div className="flex items-center gap-1.5 min-w-0">
-      <span
-        className={`hidden sm:inline text-xs font-semibold tracking-tight whitespace-nowrap shrink-0 ${
-          isAdult ? 'text-rose-700' : 'text-slate-600'
-        }`}
-      >
-        FolioCraft
-      </span>
-      <span className="hidden sm:inline text-slate-300 select-none" aria-hidden="true">
-        /
-      </span>
-      {editingTitle ? (
-        <input
-          type="text"
-          value={titleDraft}
-          onChange={(e) => setTitleDraft(e.target.value)}
-          onBlur={commitTitle}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') commitTitle();
-            if (e.key === 'Escape') {
-              setTitleDraft(projectTitle);
-              setEditingTitle(false);
-            }
-          }}
-          autoFocus
-          className="w-36 sm:w-44 xl:w-56 rounded border border-slate-300 bg-white px-2 py-0.5 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-400"
-        />
-      ) : (
-        <button
-          type="button"
-          onClick={() => setEditingTitle(true)}
-          title="クリックしてプロジェクト名を編集"
-          className="truncate max-w-[140px] sm:max-w-[180px] lg:max-w-[200px] xl:max-w-[260px] text-sm font-semibold text-slate-900 hover:underline text-left"
-        >
-          {projectTitle}
-        </button>
-      )}
-    </div>
-  );
-
-  const renderProjectMenu = (alignRight = false) => (
-    <div className="relative flex items-center shrink-0" ref={projectMenuRef}>
-      <button
-        type="button"
-        onClick={onConnectFolder}
-        title="ローカルフォルダを選択して編集プロジェクトを変更・連携"
-        className="flex items-center gap-1 rounded-l border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
-      >
-        {saveStatus.storageMode === 'filesystem' ? (
-          <HardDrive className="h-3.5 w-3.5 text-slate-600" />
-        ) : (
-          <FolderOpen className="h-3.5 w-3.5 text-slate-600" />
-        )}
-        <span className={isCompactHeader ? 'inline text-[11px]' : 'hidden lg:inline'}>
-          {saveStatus.storageMode === 'filesystem' ? 'フォルダ変更' : 'フォルダ連携'}
-        </span>
-      </button>
-
-      <button
-        type="button"
-        onClick={() => setProjectMenuOpen((v) => !v)}
-        aria-label="プロジェクト操作メニュー"
-        title="プロジェクト切替・新規初期化メニュー"
-        className="flex items-center justify-center rounded-r border border-l-0 border-slate-200 bg-white px-1.5 py-1 text-slate-500 hover:bg-slate-50 hover:text-slate-800 transition-colors shrink-0"
-      >
-        <ChevronDown className="h-3.5 w-3.5" />
-      </button>
-
-      {projectMenuOpen && (
-        <div
-          className={`absolute ${
-            alignRight ? 'right-0' : 'left-0'
-          } top-full mt-1.5 w-72 max-w-[calc(100vw-1rem)] rounded-md border border-slate-200 bg-white py-1 shadow-lg z-50`}
-        >
-          <div className="border-b border-slate-100 px-3 py-1.5 text-[11px] text-slate-500">
-            編集プロジェクト・保存先の管理（PC Chrome 推奨）
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setProjectMenuOpen(false);
-              onRequestNewProject();
-            }}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-50"
-          >
-            <FolderPlus className="h-3.5 w-3.5 text-slate-600 shrink-0" />
-            <span>新規プロジェクトを作成（フォルダ作成）...</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setProjectMenuOpen(false);
-              onConnectFolder();
-            }}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
-          >
-            <FolderOpen className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-            <span>フォルダを選択して変更 / 連携...</span>
-          </button>
-
-          {pendingReconnectDirectoryName && saveStatus.storageMode !== 'filesystem' && (
-            <button
-              type="button"
-              onClick={() => {
-                setProjectMenuOpen(false);
-                onReconnectFolder();
-              }}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-amber-800 bg-amber-50/50 hover:bg-amber-50"
-            >
-              <FolderSync className="h-3.5 w-3.5 text-amber-700 shrink-0" />
-              <span className="truncate">「{pendingReconnectDirectoryName}」に再接続</span>
-            </button>
-          )}
-
-          {saveStatus.storageMode === 'filesystem' && (
-            <button
-              type="button"
-              onClick={() => {
-                setProjectMenuOpen(false);
-                onDisconnectFolder();
-              }}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
-            >
-              <Unlink className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-              <span>フォルダ連携を解除（ブラウザ保存のみ）</span>
-            </button>
-          )}
-
-          <div className="my-1 border-t border-slate-100" />
-
-          <button
-            type="button"
-            onClick={() => {
-              setProjectMenuOpen(false);
-              onOpenHistory();
-            }}
-            className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
-          >
-            <span className="flex items-center gap-2 min-w-0">
-              <History className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-              <span className="truncate">history/ スナップショット履歴...</span>
-            </span>
-            <span className="font-code text-[10px] text-slate-400 tabular-nums shrink-0">
-              {historyCount}/{MAX_HISTORY_SNAPSHOTS}
-            </span>
-          </button>
-
-          {onOpenBackupTransfer && (
-            <button
-              type="button"
-              onClick={() => {
-                setProjectMenuOpen(false);
-                onOpenBackupTransfer('export');
-              }}
-              className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                <Archive className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-                <span className="truncate">共通バックアップ書き出し・読み込み...</span>
-              </span>
-              <span className="font-code text-[10px] text-slate-400 shrink-0">.zip/.json</span>
-            </button>
-          )}
-
-          {onOpenTagManager && (
-            <button
-              type="button"
-              onClick={() => {
-                setProjectMenuOpen(false);
-                onOpenTagManager();
-              }}
-              className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                <Tag className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-                <span className="truncate">タグ管理マネージャー（検索・置換）...</span>
-              </span>
-              <span className="font-code text-[10px] text-slate-400 tabular-nums shrink-0">
-                {tagCount}
-              </span>
-            </button>
-          )}
-
-          <div className="my-1 border-t border-slate-100" />
-
-          <button
-            type="button"
-            onClick={() => {
-              setProjectMenuOpen(false);
-              onRequestResetBrowserProject();
-            }}
-            className="flex w-full items-start gap-2 px-3 py-2 text-left text-xs text-slate-600 hover:bg-rose-50 hover:text-rose-700"
-          >
-            <RotateCcw className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <div className="min-w-0">
-              <div>ブラウザ内データを初期化して新規作成（予備）...</div>
-              <div className="text-[10px] text-slate-400">
-                フォルダ連携に非対応のブラウザ向け
-              </div>
-            </div>
-          </button>
-        </div>
-      )}
-    </div>
-  );
-
-  const renderModeSwitch = () => (
+  const renderModeSwitch = (mobileCompact = false) => (
     <div className="flex items-center gap-1.5 xl:gap-2 shrink-0">
       <div
         role="group"
@@ -396,30 +170,38 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         <button
           type="button"
           onClick={() => onToggleMode('general')}
-          className={`rounded px-2 xl:px-3 py-1 text-[11px] xl:text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+          className={`rounded font-medium transition-colors whitespace-nowrap shrink-0 ${
+            mobileCompact
+              ? 'min-h-[32px] px-2 text-[11px]'
+              : 'min-h-[32px] px-2.5 xl:px-3 text-xs'
+          } ${
             !isAdult
               ? 'bg-slate-800 text-white shadow-xs'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <span className="hidden xl:inline">一般用 (Normal)</span>
-          <span className="xl:hidden">一般</span>
+          <span className={mobileCompact ? 'hidden' : 'hidden xl:inline'}>一般用 (Normal)</span>
+          <span className={mobileCompact ? 'inline' : 'xl:hidden'}>一般</span>
         </button>
         <button
           type="button"
           onClick={() => onToggleMode('adult')}
-          className={`rounded px-2 xl:px-3 py-1 text-[11px] xl:text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+          className={`rounded font-medium transition-colors whitespace-nowrap shrink-0 ${
+            mobileCompact
+              ? 'min-h-[32px] px-2 text-[11px]'
+              : 'min-h-[32px] px-2.5 xl:px-3 text-xs'
+          } ${
             isAdult
               ? 'bg-rose-700 text-white shadow-xs'
               : 'text-slate-600 hover:text-rose-700'
           }`}
         >
-          <span className="hidden xl:inline">R18 (Adult)</span>
-          <span className="xl:hidden">R18</span>
+          <span className={mobileCompact ? 'hidden' : 'hidden xl:inline'}>R18 (Adult)</span>
+          <span className={mobileCompact ? 'inline' : 'xl:hidden'}>R18</span>
         </button>
       </div>
 
-      {isAdult && (
+      {!mobileCompact && isAdult && (
         <span className="flex items-center gap-1 rounded border border-rose-300 bg-rose-700 px-1.5 xl:px-2 py-0.5 text-[10px] xl:text-[11px] font-semibold tracking-wider text-white whitespace-nowrap shrink-0">
           <ShieldAlert className="h-3 w-3" />
           <span className="hidden xl:inline">R18 EDIT</span>
@@ -427,7 +209,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         </span>
       )}
 
-      {!isCompactHeader && (
+      {!mobileCompact && (
         <span
           className="hidden 2xl:inline font-code text-[11px] text-slate-400 whitespace-nowrap shrink-0"
           title="モード一括切替ショートカット"
@@ -438,38 +220,32 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     </div>
   );
 
-  const renderHistoryButton = () => (
-    <button
-      type="button"
-      onClick={onOpenHistory}
-      title={`history/ スナップショット履歴（1時間ごと自動保存・最大${MAX_HISTORY_SNAPSHOTS}件）`}
-      className="flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
-    >
-      <History className="h-3.5 w-3.5 text-slate-500" />
-      <span className={isCompactHeader ? 'hidden sm:inline' : 'hidden xl:inline'}>履歴</span>
-      <span className="font-code text-[10px] text-slate-400 tabular-nums">
-        {historyCount}/{MAX_HISTORY_SNAPSHOTS}
-      </span>
-    </button>
-  );
-
-  const renderExportMenu = () => (
+  const renderExportMenu = (iconOnly = false) => (
     <div className="relative" ref={exportRef}>
       <button
         type="button"
         onClick={() => setExportOpen((v) => !v)}
-        className={`flex items-center gap-1 xl:gap-1.5 rounded-md px-2.5 xl:px-3 py-1.5 text-[11px] xl:text-xs font-medium text-white transition-colors whitespace-nowrap shrink-0 ${
+        aria-label="書き出しメニュー"
+        className={`flex items-center justify-center gap-1 xl:gap-1.5 rounded-md font-medium text-white transition-colors whitespace-nowrap shrink-0 ${
+          iconOnly
+            ? 'min-h-[36px] min-w-[36px] px-2 text-xs'
+            : 'min-h-[38px] px-2.5 xl:px-3 text-xs'
+        } ${
           isAdult ? 'bg-rose-700 hover:bg-rose-800' : 'bg-slate-800 hover:bg-slate-900'
         }`}
       >
         <Download className="h-3.5 w-3.5" />
-        <span className="hidden xl:inline">書き出し ({isAdult ? '_r18' : '_normal'})</span>
-        <span className="xl:hidden">書き出し</span>
-        <ChevronDown className="h-3.5 w-3.5 opacity-80" />
+        {!iconOnly && (
+          <>
+            <span className="hidden xl:inline">書き出し ({isAdult ? '_r18' : '_normal'})</span>
+            <span className="xl:hidden">書き出し</span>
+            <ChevronDown className="h-3.5 w-3.5 opacity-80" />
+          </>
+        )}
       </button>
 
       {exportOpen && (
-        <div className="absolute right-0 mt-1.5 w-64 max-w-[calc(100vw-1rem)] rounded-md border border-slate-200 bg-white py-1 shadow-lg z-50">
+        <div className="absolute right-0 mt-1.5 w-68 max-w-[calc(100vw-1rem)] rounded-lg border border-slate-200 bg-white py-1 shadow-xl z-50">
           <div className="px-3 py-1.5 text-[11px] text-slate-500 border-b border-slate-100">
             現在のモード（{isAdult ? 'R18 / _r18' : '一般用 / _normal'}）で出力
           </div>
@@ -480,7 +256,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               onExportCurrentScene();
               setExportOpen(false);
             }}
-            className="flex w-full items-center justify-between px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            className="flex min-h-[42px] w-full items-center justify-between px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-40"
           >
             <span>現在のシーンを書き出し</span>
             <span className="font-code text-[11px] text-slate-400">
@@ -493,7 +269,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               onExportAllScenes();
               setExportOpen(false);
             }}
-            className="flex w-full items-center justify-between px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
+            className="flex min-h-[42px] w-full items-center justify-between px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
           >
             <span>全シーン一括書き出し</span>
             <span className="font-code text-[11px] text-slate-400">
@@ -513,7 +289,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   onOpenMangaExport('csp', isActiveMangaScene ? 'current' : 'all');
                   setExportOpen(false);
                 }}
-                className="flex w-full items-center justify-between px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
+                className="flex min-h-[42px] w-full items-center justify-between px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
               >
                 <span>クリスタ写植用テキスト</span>
                 <span className="font-code text-[11px] text-slate-400">
@@ -526,7 +302,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   onOpenMangaExport('script', isActiveMangaScene ? 'current' : 'all');
                   setExportOpen(false);
                 }}
-                className="flex w-full items-center justify-between px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
+                className="flex min-h-[42px] w-full items-center justify-between px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
               >
                 <span>作画・ネーム共有用脚本</span>
                 <span className="font-code text-[11px] text-slate-400">.txt / .md</span>
@@ -537,20 +313,17 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           {onOpenImageExport && (
             <>
               <div className="my-1 border-t border-slate-100" />
-              <div className="px-3 py-1 text-[10px] font-medium text-slate-400">
-                画像アセット書き出し
-              </div>
               <button
                 type="button"
                 onClick={() => {
                   onOpenImageExport();
                   setExportOpen(false);
                 }}
-                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
+                className="flex min-h-[42px] w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
               >
                 <span className="inline-flex items-center gap-1.5">
                   <ImageIcon className="h-3.5 w-3.5 text-violet-600" />
-                  <span>アイディア・イラスト画像を一括書き出し...</span>
+                  <span>画像アセット一括書き出し...</span>
                 </span>
                 <span className="shrink-0 font-code text-[11px] text-slate-400">
                   {exportableImageCount}枚
@@ -559,121 +332,208 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </>
           )}
 
-          {onOpenBackupTransfer && (
-            <>
-              <div className="my-1 border-t border-slate-100" />
-              <div className="px-3 py-1 text-[10px] font-medium text-slate-400">
-                プロジェクト丸ごとバックアップ・ローカル移行
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenBackupTransfer('export');
-                  setExportOpen(false);
-                }}
-                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <Archive className="h-3.5 w-3.5 text-slate-600" />
-                  <span>共通バックアップ書き出し...</span>
-                </span>
-                <span className="shrink-0 font-code text-[11px] text-slate-400">.zip / .json</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenBackupTransfer('import');
-                  setExportOpen(false);
-                }}
-                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <Archive className="h-3.5 w-3.5 text-slate-500" />
-                  <span>バックアップから読み込み...</span>
-                </span>
-                <span className="shrink-0 font-code text-[11px] text-slate-400">復元</span>
-              </button>
-            </>
+          {onOpenTagManager && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenTagManager();
+                setExportOpen(false);
+              }}
+              className="flex min-h-[42px] w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Tag className="h-3.5 w-3.5 text-slate-500" />
+                <span>タグ一括管理...</span>
+              </span>
+              <span className="shrink-0 font-code text-[11px] text-slate-400">{tagCount}</span>
+            </button>
           )}
+
+          <div className="my-1 border-t border-slate-100" />
+          <div className="px-3 py-1 text-[10px] font-medium text-slate-400">
+            PC版 ⇄ モバイル ローカルデータ移行
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onOpenBackupTransfer('export');
+              setExportOpen(false);
+            }}
+            className="flex min-h-[42px] w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-medium text-slate-800 hover:bg-slate-50"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Archive className="h-3.5 w-3.5 text-slate-600" />
+              <span>バックアップ書き出し...</span>
+            </span>
+            <span className="shrink-0 font-code text-[11px] text-slate-400">.zip / .json</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onOpenBackupTransfer('import');
+              setExportOpen(false);
+            }}
+            className="flex min-h-[42px] w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Archive className="h-3.5 w-3.5 text-slate-500" />
+              <span>バックアップ読み込み...</span>
+            </span>
+            <span className="shrink-0 font-code text-[11px] text-slate-400">復元・追加</span>
+          </button>
         </div>
       )}
     </div>
   );
 
-  // Compact 2-Row Header (< 768px: Mobile / Narrow Half-Screen PC)
+  // Mobile Portrait 1-Row Compact Header (< 768px): keeps vertical chrome slim; navigation lives in MobileBottomNav
   if (isCompactHeader) {
     return (
       <header
-        className={`shrink-0 border-b transition-colors duration-150 ${
+        className={`shrink-0 border-b pt-safe transition-colors duration-150 ${
           isAdult
-            ? 'border-rose-200 bg-rose-50/70 text-slate-900'
+            ? 'border-rose-200 bg-rose-50/85 text-slate-900'
             : 'border-slate-200 bg-white text-slate-900'
         }`}
       >
-        {/* Row 1: Left Toggle + Title | Save + History + Right Toggle */}
-        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            {renderLeftPaneToggle()}
-            {renderTitleBlock()}
-          </div>
+        <div className="flex h-12 items-center justify-between gap-1.5 px-2.5">
+          <button
+            type="button"
+            onClick={() => onOpenLocalProjects('projects')}
+            className="flex min-h-[40px] min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 text-left active:bg-slate-100"
+            title="ローカルプロジェクト一覧を開く"
+          >
+            <FolderKanban
+              className={`h-4 w-4 shrink-0 ${isAdult ? 'text-rose-700' : 'text-teal-700'}`}
+            />
+            <span className="truncate text-sm font-semibold text-slate-900">
+              {projectTitle}
+            </span>
+            {projectCount > 1 && (
+              <span className="font-code text-[10px] text-slate-400 shrink-0">
+                ({projectCount})
+              </span>
+            )}
+          </button>
+
           <div className="flex items-center gap-1.5 shrink-0">
+            {renderModeSwitch(true)}
             <SaveStatusIndicator
               saveStatus={saveStatus}
               activeMode={activeMode}
               onSaveNow={onSaveNow}
               compact
             />
-            {renderHistoryButton()}
-            {renderRightPaneToggle()}
-          </div>
-        </div>
-
-        {/* Row 2: General/R18 Switch | Folder + PWA + Export */}
-        <div
-          className={`flex items-center justify-between gap-2 border-t px-2.5 py-1.5 ${
-            isAdult ? 'border-rose-200/70' : 'border-slate-100'
-          }`}
-        >
-          {renderModeSwitch()}
-          <div className="flex items-center gap-1.5 shrink-0">
-            {renderProjectMenu(true)}
-            <PWAInstallButton isAdult={isAdult} />
-            {renderExportMenu()}
+            {renderExportMenu(true)}
           </div>
         </div>
       </header>
     );
   }
 
-  // Standard 1-Row Header (>= 768px: Tablet Landscape / Laptop / Desktop)
+  // Tablet & Desktop 1-Row Header (>= 768px)
   return (
     <header
-      className={`flex h-13 shrink-0 items-center justify-between gap-2 lg:gap-3 border-b px-3 lg:px-4 transition-colors duration-150 ${
+      className={`flex min-h-[52px] shrink-0 items-center justify-between gap-2 lg:gap-3 border-b px-3 lg:px-4 pt-safe transition-colors duration-150 ${
         isAdult
           ? 'border-rose-200 bg-rose-50/60 text-slate-900'
           : 'border-slate-200 bg-white text-slate-900'
       }`}
     >
-      {/* Left Zone: Left Panel Toggle, Project Title & Folder Menu */}
+      {/* Left Zone: Panel Toggle, Brand, Project Title & Local Project Switcher */}
       <div className="flex min-w-0 flex-1 items-center gap-2 lg:gap-2.5">
         {renderLeftPaneToggle()}
-        {renderTitleBlock()}
-        {renderProjectMenu(false)}
+
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span
+            className={`hidden md:inline text-xs font-semibold tracking-tight whitespace-nowrap shrink-0 ${
+              isAdult ? 'text-rose-700' : 'text-teal-800'
+            }`}
+          >
+            FolioCraft M
+          </span>
+          <span className="hidden md:inline text-slate-300 select-none" aria-hidden="true">
+            /
+          </span>
+          {editingTitle ? (
+            <input
+              type="text"
+              value={titleDraft}
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onBlur={commitTitle}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') commitTitle();
+                if (e.key === 'Escape') {
+                  setTitleDraft(projectTitle);
+                  setEditingTitle(false);
+                }
+              }}
+              autoFocus
+              className="w-36 sm:w-44 xl:w-56 rounded border border-slate-300 bg-white px-2 py-1 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-400"
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setEditingTitle(true)}
+              title="タップしてプロジェクト名を編集"
+              className="truncate max-w-[140px] lg:max-w-[200px] xl:max-w-[250px] text-sm font-semibold text-slate-900 hover:underline text-left"
+            >
+              {projectTitle}
+            </button>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onOpenLocalProjects('projects')}
+          title="端末内のローカルプロジェクト一覧・容量管理を開く"
+          className="flex min-h-[36px] items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+        >
+          <Database className="h-3.5 w-3.5 text-teal-700" />
+          <span className="hidden lg:inline">プロジェクト</span>
+          <span className="font-code text-[11px] text-slate-500 tabular-nums">{projectCount}</span>
+        </button>
       </div>
 
       {/* Center Zone: General <-> R18 Master Mode Switch */}
-      {renderModeSwitch()}
+      {renderModeSwitch(false)}
 
-      {/* Right Zone: Save Status, History, PWA Install, Export & Right Panel Toggle */}
+      {/* Right Zone: Save Status, Local Transfer, History, PWA Install, Export & Right Panel Toggle */}
       <div className="flex flex-1 items-center justify-end gap-1.5 lg:gap-2 shrink-0">
         <SaveStatusIndicator
           saveStatus={saveStatus}
           activeMode={activeMode}
           onSaveNow={onSaveNow}
         />
-        {renderHistoryButton()}
-        <PWAInstallButton isAdult={isAdult} />
-        {renderExportMenu()}
+
+        <button
+          type="button"
+          onClick={() => onOpenBackupTransfer('export')}
+          title="PC版 ⇄ モバイル ローカル移行・バックアップ（.zip / .json）"
+          className="flex min-h-[36px] items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+        >
+          <Archive className="h-3.5 w-3.5 text-slate-600" />
+          <span className="hidden lg:inline">移行</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenHistory}
+          title={`スナップショット履歴（1時間ごと自動保存・最大${MAX_HISTORY_SNAPSHOTS}件）`}
+          className="flex min-h-[36px] items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+        >
+          <History className="h-3.5 w-3.5 text-slate-500" />
+          <span className="hidden xl:inline">履歴</span>
+          <span className="font-code text-[10px] text-slate-400 tabular-nums">
+            {historyCount}/{MAX_HISTORY_SNAPSHOTS}
+          </span>
+        </button>
+
+        <PWAInstallButton
+          isAdult={isAdult}
+          onOpenBackupExport={() => onOpenBackupTransfer('export')}
+        />
+        {renderExportMenu(false)}
         {renderRightPaneToggle()}
       </div>
     </header>

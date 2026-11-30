@@ -35,19 +35,119 @@ import {
 } from './ideaUtils';
 import { normalizeIllustrationAssetData } from './illustrationUtils';
 import { parseSceneMarkdown, serializeSceneMarkdown } from './scenarioEngine';
+import {
+  blobToDataUrl,
+  collectMediaRefsFromWorkspace,
+  countWorkspaceMedia,
+  dehydrateWorkspaceMedia,
+  hydrateWorkspaceMedia,
+  type StoredMediaBlobRecord,
+} from './mediaBlobStore';
 
 const DB_NAME = 'kotonoha-scenario-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = 'workspace';
+const META_STORE_NAME = 'app_meta';
+const PROJECTS_STORE_NAME = 'projects';
+const PROJECT_HISTORY_STORE_NAME = 'project_history';
+const MEDIA_BLOBS_STORE_NAME = 'media_blobs';
+
 const WORKSPACE_KEY = 'current_project';
 const DIR_HANDLE_KEY = 'connected_directory_handle';
 const HISTORY_KEY = 'history_snapshots';
+const META_ACTIVE_PROJECT_KEY = 'active_project_id';
+const META_MIGRATED_V2_KEY = 'migrated_v2';
+
 const LS_FALLBACK_KEY = 'kotonoha_scenario_workspace_v1';
 const LS_HISTORY_FALLBACK_KEY = 'kotonoha_scenario_history_v1';
 
 export const HISTORY_DIR_NAME = 'history';
 export const MAX_HISTORY_SNAPSHOTS = 5;
 export const AUTO_SNAPSHOT_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
+
+export interface LocalProjectSummary {
+  id: string;
+  title: string;
+  updatedAt: string;
+  createdAt: string;
+  sceneCount: number;
+  characterCount: number;
+  plotCount: number;
+  ideaCount: number;
+  illustrationCount: number;
+  imageCount: number;
+  mangaNamePageCount: number;
+}
+
+interface StoredLocalProjectRecord {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  sceneCount: number;
+  characterCount: number;
+  plotCount: number;
+  ideaCount: number;
+  illustrationCount: number;
+  imageCount: number;
+  mangaNamePageCount: number;
+  workspace: ScenarioWorkspace;
+}
+
+interface StoredProjectHistoryRecord {
+  projectId: string;
+  snapshots: HistorySnapshot[];
+}
+
+export interface StorageDiagnostics {
+  usageBytes: number | null;
+  quotaBytes: number | null;
+  usageRatio: number | null;
+  persisted: boolean | null;
+  persistSupported: boolean;
+  mediaBlobCount: number;
+  mediaTotalBytes: number;
+  projectCount: number;
+}
+
+export class StorageWriteError extends Error {
+  readonly isQuotaExceeded: boolean;
+
+  constructor(message: string, isQuotaExceeded = false, cause?: unknown) {
+    super(message);
+    this.name = 'StorageWriteError';
+    this.isQuotaExceeded = isQuotaExceeded;
+    if (cause !== undefined) {
+      (this as { cause?: unknown }).cause = cause;
+    }
+  }
+}
+
+export function isQuotaExceededError(err: unknown): boolean {
+  if (err instanceof StorageWriteError) return err.isQuotaExceeded;
+  if (err instanceof DOMException) {
+    return (
+      err.name === 'QuotaExceededError' ||
+      err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+      err.code === 22 ||
+      err.code === 1014
+    );
+  }
+  if (err && typeof err === 'object' && 'name' in err) {
+    const name = String((err as { name?: unknown }).name);
+    if (name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED') return true;
+  }
+  return false;
+}
+
+export function formatStorageErrorMessage(err: unknown): string {
+  if (err instanceof StorageWriteError) return err.message;
+  if (isQuotaExceededError(err)) {
+    return '端末の保存容量が不足しているため保存できませんでした。不要なプロジェクトや履歴・画像を整理するか、バックアップを書き出してください。';
+  }
+  const detail = err instanceof Error && err.message ? `（${err.message}）` : '';
+  return `端末への保存に失敗しました${detail}。バックアップ書き出しをおすすめします。`;
+}
 
 export interface FSFileHandle {
   kind: 'file';
@@ -79,6 +179,8 @@ declare global {
 export interface StorageLoadResult {
   workspace: ScenarioWorkspace;
   storageMode: StorageMode;
+  activeProjectId: string;
+  projects: LocalProjectSummary[];
   directoryName?: string;
   pendingReconnectDirectoryName?: string;
 }
@@ -804,18 +906,77 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME);
       }
+      if (!db.objectStoreNames.contains(META_STORE_NAME)) {
+        db.createObjectStore(META_STORE_NAME);
+      }
+      if (!db.objectStoreNames.contains(PROJECTS_STORE_NAME)) {
+        db.createObjectStore(PROJECTS_STORE_NAME, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(PROJECT_HISTORY_STORE_NAME)) {
+        db.createObjectStore(PROJECT_HISTORY_STORE_NAME, { keyPath: 'projectId' });
+      }
+      if (!db.objectStoreNames.contains(MEDIA_BLOBS_STORE_NAME)) {
+        db.createObjectStore(MEDIA_BLOBS_STORE_NAME, { keyPath: 'id' });
+      }
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error('IndexedDB open error'));
   });
 }
 
-async function idbGet<T>(key: string): Promise<T | null> {
+function createLocalProjectId(): string {
+  return `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function buildProjectRecord(
+  id: string,
+  dehydratedWorkspace: ScenarioWorkspace,
+  createdAt?: string
+): StoredLocalProjectRecord {
+  const now = new Date().toISOString();
+  const { imageCount, mangaNamePageCount } = countWorkspaceMedia(dehydratedWorkspace);
+  return {
+    id,
+    title: dehydratedWorkspace.project.title?.trim() || '無題のプロジェクト',
+    createdAt: createdAt || now,
+    updatedAt: now,
+    sceneCount: dehydratedWorkspace.scenes.length,
+    characterCount: dehydratedWorkspace.characters.length,
+    plotCount: dehydratedWorkspace.plots.length,
+    ideaCount: (dehydratedWorkspace.ideas ?? []).length,
+    illustrationCount: (dehydratedWorkspace.illustrations ?? []).length,
+    imageCount,
+    mangaNamePageCount,
+    workspace: dehydratedWorkspace,
+  };
+}
+
+function toProjectSummary(record: StoredLocalProjectRecord): LocalProjectSummary {
+  return {
+    id: record.id,
+    title: record.title,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    sceneCount: record.sceneCount,
+    characterCount: record.characterCount,
+    plotCount: record.plotCount,
+    ideaCount: record.ideaCount,
+    illustrationCount: record.illustrationCount,
+    imageCount: record.imageCount,
+    mangaNamePageCount: record.mangaNamePageCount,
+  };
+}
+
+function sortProjectSummaries(list: LocalProjectSummary[]): LocalProjectSummary[] {
+  return [...list].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+}
+
+async function idbGetFromStore<T>(storeName: string, key: IDBValidKey): Promise<T | null> {
   const db = await openDatabase();
   try {
     return await new Promise<T | null>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const store = tx.objectStore(STORE_NAME);
+      const tx = db.transaction(storeName, 'readonly');
+      const store = tx.objectStore(storeName);
       const req = store.get(key);
       req.onsuccess = () => resolve((req.result as T | undefined) ?? null);
       req.onerror = () => reject(req.error);
@@ -825,19 +986,44 @@ async function idbGet<T>(key: string): Promise<T | null> {
   }
 }
 
-async function idbSet<T>(key: string, value: T): Promise<void> {
+async function idbGetAllFromStore<T>(storeName: string): Promise<T[]> {
   const db = await openDatabase();
   try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      const req = store.put(value, key);
-      req.onsuccess = () => resolve();
+    return await new Promise<T[]>((resolve, reject) => {
+      const tx = db.transaction(storeName, 'readonly');
+      const store = tx.objectStore(storeName);
+      const req = store.getAll();
+      req.onsuccess = () => resolve((req.result as T[] | undefined) ?? []);
       req.onerror = () => reject(req.error);
     });
   } finally {
     db.close();
   }
+}
+
+async function idbSetInStore<T>(storeName: string, value: T, key?: IDBValidKey): Promise<void> {
+  const db = await openDatabase();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(storeName, 'readwrite');
+      const store = tx.objectStore(storeName);
+      const req = key !== undefined ? store.put(value, key) : store.put(value);
+      req.onerror = () => reject(req.error ?? new Error('IndexedDB write error'));
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction error'));
+      tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function idbGet<T>(key: string): Promise<T | null> {
+  return idbGetFromStore<T>(STORE_NAME, key);
+}
+
+async function idbSet<T>(key: string, value: T): Promise<void> {
+  await idbSetInStore<T>(STORE_NAME, value, key);
 }
 
 async function idbDelete(key: string): Promise<void> {
@@ -853,6 +1039,371 @@ async function idbDelete(key: string): Promise<void> {
   } finally {
     db.close();
   }
+}
+
+async function hydrateWorkspaceFromIdb(rawWorkspace: ScenarioWorkspace): Promise<ScenarioWorkspace> {
+  const refs = collectMediaRefsFromWorkspace(rawWorkspace);
+  if (refs.size === 0) {
+    return normalizeWorkspace(rawWorkspace);
+  }
+
+  const db = await openDatabase();
+  const records: StoredMediaBlobRecord[] = [];
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(MEDIA_BLOBS_STORE_NAME, 'readonly');
+      const store = tx.objectStore(MEDIA_BLOBS_STORE_NAME);
+      for (const refId of refs) {
+        const req = store.get(refId);
+        req.onsuccess = () => {
+          if (req.result) {
+            records.push(req.result as StoredMediaBlobRecord);
+          }
+        };
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to load media blobs'));
+    });
+  } finally {
+    db.close();
+  }
+
+  const dataUrlById = new Map<string, string>();
+  await Promise.all(
+    records.map(async (rec) => {
+      try {
+        const dataUrl = await blobToDataUrl(rec.blob, rec.mime);
+        dataUrlById.set(rec.id, dataUrl);
+      } catch {
+        // Keep ref intact if decoding fails
+      }
+    })
+  );
+
+  return normalizeWorkspace(hydrateWorkspaceMedia(rawWorkspace, dataUrlById));
+}
+
+async function saveProjectRecordWithBlobs(
+  projectId: string,
+  workspace: ScenarioWorkspace,
+  createdAt?: string,
+  setAsActive = false
+): Promise<LocalProjectSummary> {
+  const normalized = normalizeWorkspace(workspace);
+  const { dehydrated, blobs } = dehydrateWorkspaceMedia(normalized);
+  const record = buildProjectRecord(projectId, dehydrated, createdAt);
+
+  const db = await openDatabase();
+  try {
+    const storeNames = setAsActive
+      ? [PROJECTS_STORE_NAME, MEDIA_BLOBS_STORE_NAME, META_STORE_NAME]
+      : [PROJECTS_STORE_NAME, MEDIA_BLOBS_STORE_NAME];
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(storeNames, 'readwrite');
+      const mediaStore = tx.objectStore(MEDIA_BLOBS_STORE_NAME);
+      for (const blobRec of blobs.values()) {
+        mediaStore.put(blobRec);
+      }
+      const projectStore = tx.objectStore(PROJECTS_STORE_NAME);
+      projectStore.put(record);
+      if (setAsActive) {
+        tx.objectStore(META_STORE_NAME).put(projectId, META_ACTIVE_PROJECT_KEY);
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('IndexedDB write failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
+    });
+    return toProjectSummary(record);
+  } catch (err) {
+    throw new StorageWriteError(
+      formatStorageErrorMessage(err),
+      isQuotaExceededError(err),
+      err
+    );
+  } finally {
+    db.close();
+  }
+}
+
+async function saveProjectHistoryWithBlobs(
+  projectId: string,
+  snapshots: HistorySnapshot[]
+): Promise<HistorySnapshot[]> {
+  const rotated = rotateHistorySnapshots(snapshots);
+  const allBlobs = new Map<string, StoredMediaBlobRecord>();
+  const dehydratedSnapshots: HistorySnapshot[] = rotated.map((snap) => {
+    const { dehydrated, blobs } = dehydrateWorkspaceMedia(snap.workspace);
+    for (const [k, v] of blobs.entries()) {
+      if (!allBlobs.has(k)) allBlobs.set(k, v);
+    }
+    return {
+      ...snap,
+      workspace: dehydrated,
+    };
+  });
+
+  const db = await openDatabase();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([PROJECT_HISTORY_STORE_NAME, MEDIA_BLOBS_STORE_NAME], 'readwrite');
+      const mediaStore = tx.objectStore(MEDIA_BLOBS_STORE_NAME);
+      for (const blobRec of allBlobs.values()) {
+        mediaStore.put(blobRec);
+      }
+      const historyStore = tx.objectStore(PROJECT_HISTORY_STORE_NAME);
+      const record: StoredProjectHistoryRecord = {
+        projectId,
+        snapshots: dehydratedSnapshots,
+      };
+      historyStore.put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('History write failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('History write aborted'));
+    });
+    return rotated;
+  } catch (err) {
+    throw new StorageWriteError(
+      formatStorageErrorMessage(err),
+      isQuotaExceededError(err),
+      err
+    );
+  } finally {
+    db.close();
+  }
+}
+
+async function loadProjectHistoryFromIdb(projectId: string): Promise<HistorySnapshot[]> {
+  const record = await idbGetFromStore<StoredProjectHistoryRecord>(
+    PROJECT_HISTORY_STORE_NAME,
+    projectId
+  );
+  if (!record || !Array.isArray(record.snapshots)) return [];
+
+  const hydrated: HistorySnapshot[] = [];
+  for (const snap of record.snapshots) {
+    if (!snap || !snap.workspace) continue;
+    try {
+      const ws = await hydrateWorkspaceFromIdb(snap.workspace);
+      const parsed = parseSnapshotObject({ ...snap, workspace: ws });
+      if (parsed) hydrated.push(parsed);
+    } catch {
+      // Skip corrupted snapshot
+    }
+  }
+  return rotateHistorySnapshots(hydrated);
+}
+
+export async function gcOrphanedMediaBlobs(): Promise<number> {
+  try {
+    const db = await openDatabase();
+    try {
+      const [projects, histories, allBlobKeys] = await new Promise<
+        [StoredLocalProjectRecord[], StoredProjectHistoryRecord[], IDBValidKey[]]
+      >((resolve, reject) => {
+        const tx = db.transaction(
+          [PROJECTS_STORE_NAME, PROJECT_HISTORY_STORE_NAME, MEDIA_BLOBS_STORE_NAME],
+          'readonly'
+        );
+        const projReq = tx.objectStore(PROJECTS_STORE_NAME).getAll();
+        const histReq = tx.objectStore(PROJECT_HISTORY_STORE_NAME).getAll();
+        const blobKeysReq = tx.objectStore(MEDIA_BLOBS_STORE_NAME).getAllKeys();
+        tx.oncomplete = () =>
+          resolve([
+            (projReq.result as StoredLocalProjectRecord[]) ?? [],
+            (histReq.result as StoredProjectHistoryRecord[]) ?? [],
+            (blobKeysReq.result as IDBValidKey[]) ?? [],
+          ]);
+        tx.onerror = () => reject(tx.error);
+      });
+
+      const activeRefs = new Set<string>();
+      for (const proj of projects) {
+        if (proj?.workspace) collectMediaRefsFromWorkspace(proj.workspace, activeRefs);
+      }
+      for (const hist of histories) {
+        for (const snap of hist?.snapshots ?? []) {
+          if (snap?.workspace) collectMediaRefsFromWorkspace(snap.workspace, activeRefs);
+        }
+      }
+
+      const orphanKeys = allBlobKeys.filter(
+        (key) => typeof key === 'string' && !activeRefs.has(key)
+      );
+      if (orphanKeys.length === 0) return 0;
+
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(MEDIA_BLOBS_STORE_NAME, 'readwrite');
+        const store = tx.objectStore(MEDIA_BLOBS_STORE_NAME);
+        for (const key of orphanKeys) {
+          store.delete(key);
+        }
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      return orphanKeys.length;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return 0;
+  }
+}
+
+async function ensureMigratedToMultiProject(): Promise<{
+  activeProjectId: string;
+  records: StoredLocalProjectRecord[];
+}> {
+  const existingProjects = await idbGetAllFromStore<StoredLocalProjectRecord>(PROJECTS_STORE_NAME);
+  const migratedFlag = await idbGetFromStore<boolean>(META_STORE_NAME, META_MIGRATED_V2_KEY);
+
+  if (existingProjects.length > 0) {
+    let activeId = await idbGetFromStore<string>(META_STORE_NAME, META_ACTIVE_PROJECT_KEY);
+    if (!activeId || !existingProjects.some((p) => p.id === activeId)) {
+      const sorted = [...existingProjects].sort(
+        (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
+      );
+      activeId = sorted[0].id;
+      await idbSetInStore(META_STORE_NAME, activeId, META_ACTIVE_PROJECT_KEY);
+    }
+    if (!migratedFlag) {
+      await idbSetInStore(META_STORE_NAME, true, META_MIGRATED_V2_KEY);
+    }
+    return { activeProjectId: activeId, records: existingProjects };
+  }
+
+  // First-time v2 boot: migrate existing v1 IndexedDB or localStorage project without overwriting user data
+  let seedWorkspace: ScenarioWorkspace | null = null;
+  try {
+    const legacyWs = await idbGet<ScenarioWorkspace>(WORKSPACE_KEY);
+    if (legacyWs && legacyWs.project && Array.isArray(legacyWs.scenes)) {
+      seedWorkspace = normalizeWorkspace(legacyWs);
+    }
+  } catch {
+    // Ignore legacy read error
+  }
+
+  if (!seedWorkspace) {
+    try {
+      const raw = localStorage.getItem(LS_FALLBACK_KEY);
+      if (raw) {
+        const parsed = safeJsonParse<ScenarioWorkspace>(raw);
+        if (parsed?.project && Array.isArray(parsed.scenes)) {
+          seedWorkspace = normalizeWorkspace(parsed);
+        }
+      }
+    } catch {
+      // Ignore localStorage read error
+    }
+  }
+
+  const initialWs = seedWorkspace ?? normalizeWorkspace(INITIAL_WORKSPACE);
+  const projectId = createLocalProjectId();
+  await saveProjectRecordWithBlobs(projectId, initialWs, undefined, true);
+
+  // Migrate legacy history snapshots if present
+  try {
+    const legacyHist = await idbGet<unknown[]>(HISTORY_KEY);
+    if (Array.isArray(legacyHist) && legacyHist.length > 0) {
+      const parsed = legacyHist
+        .map((item) => parseSnapshotObject(item))
+        .filter((item): item is HistorySnapshot => item !== null);
+      if (parsed.length > 0) {
+        await saveProjectHistoryWithBlobs(projectId, parsed);
+      }
+    }
+  } catch {
+    // Non-fatal history migration error
+  }
+
+  await idbSetInStore(META_STORE_NAME, true, META_MIGRATED_V2_KEY);
+  const records = await idbGetAllFromStore<StoredLocalProjectRecord>(PROJECTS_STORE_NAME);
+  return { activeProjectId: projectId, records };
+}
+
+export async function requestPersistentStorage(): Promise<{
+  persisted: boolean;
+  supported: boolean;
+}> {
+  if (typeof navigator === 'undefined' || !navigator.storage) {
+    return { persisted: false, supported: false };
+  }
+  try {
+    if (typeof navigator.storage.persisted === 'function') {
+      const already = await navigator.storage.persisted();
+      if (already) return { persisted: true, supported: true };
+    }
+    if (typeof navigator.storage.persist === 'function') {
+      const granted = await navigator.storage.persist();
+      return { persisted: granted, supported: true };
+    }
+    return { persisted: false, supported: false };
+  } catch {
+    return { persisted: false, supported: false };
+  }
+}
+
+export async function getStorageDiagnostics(): Promise<StorageDiagnostics> {
+  let usageBytes: number | null = null;
+  let quotaBytes: number | null = null;
+  let usageRatio: number | null = null;
+  let persisted: boolean | null = null;
+  const persistSupported =
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.storage) &&
+    typeof navigator.storage.persist === 'function';
+
+  if (typeof navigator !== 'undefined' && navigator.storage) {
+    try {
+      if (typeof navigator.storage.estimate === 'function') {
+        const est = await navigator.storage.estimate();
+        if (typeof est.usage === 'number') usageBytes = est.usage;
+        if (typeof est.quota === 'number' && est.quota > 0) {
+          quotaBytes = est.quota;
+          if (usageBytes !== null) {
+            usageRatio = Math.min(1, usageBytes / quotaBytes);
+          }
+        }
+      }
+    } catch {
+      // Ignore estimate errors
+    }
+    try {
+      if (typeof navigator.storage.persisted === 'function') {
+        persisted = await navigator.storage.persisted();
+      }
+    } catch {
+      // Ignore persisted check errors
+    }
+  }
+
+  let mediaBlobCount = 0;
+  let mediaTotalBytes = 0;
+  let projectCount = 0;
+
+  try {
+    const [projects, blobs] = await Promise.all([
+      idbGetAllFromStore<StoredLocalProjectRecord>(PROJECTS_STORE_NAME),
+      idbGetAllFromStore<StoredMediaBlobRecord>(MEDIA_BLOBS_STORE_NAME),
+    ]);
+    projectCount = projects.length;
+    mediaBlobCount = blobs.length;
+    for (const b of blobs) {
+      mediaTotalBytes += typeof b.byteSize === 'number' ? b.byteSize : b.blob?.size ?? 0;
+    }
+  } catch {
+    // Ignore IDB diagnostics error
+  }
+
+  return {
+    usageBytes,
+    quotaBytes,
+    usageRatio,
+    persisted,
+    persistSupported,
+    mediaBlobCount,
+    mediaTotalBytes,
+    projectCount,
+  };
 }
 
 async function writeTextFile(dir: FSDirectoryHandle, filename: string, content: string): Promise<void> {
@@ -902,45 +1453,94 @@ export async function verifyDirectoryPermission(
 export async function loadWorkspaceFromBrowser(): Promise<{
   workspace: ScenarioWorkspace;
   storageMode: StorageMode;
+  activeProjectId: string;
+  projects: LocalProjectSummary[];
 }> {
   try {
-    const loaded = await idbGet<ScenarioWorkspace>(WORKSPACE_KEY);
-    if (loaded && loaded.project && Array.isArray(loaded.scenes)) {
-      return { workspace: normalizeWorkspace(loaded), storageMode: 'indexeddb' };
-    }
-
-    await saveWorkspaceToBrowser(INITIAL_WORKSPACE);
-    return { workspace: INITIAL_WORKSPACE, storageMode: 'indexeddb' };
+    const { activeProjectId, records } = await ensureMigratedToMultiProject();
+    const activeRecord = records.find((r) => r.id === activeProjectId) ?? records[0];
+    const hydrated = activeRecord?.workspace
+      ? await hydrateWorkspaceFromIdb(activeRecord.workspace)
+      : normalizeWorkspace(INITIAL_WORKSPACE);
+    return {
+      workspace: hydrated,
+      storageMode: 'indexeddb',
+      activeProjectId: activeRecord?.id ?? activeProjectId,
+      projects: sortProjectSummaries(records.map(toProjectSummary)),
+    };
   } catch {
     try {
       const raw = localStorage.getItem(LS_FALLBACK_KEY);
       if (raw) {
         const parsed = safeJsonParse<ScenarioWorkspace>(raw);
         if (parsed?.project && Array.isArray(parsed.scenes)) {
-          return { workspace: normalizeWorkspace(parsed), storageMode: 'localstorage' };
+          const normalized = normalizeWorkspace(parsed);
+          const fallbackRec = buildProjectRecord('local_fallback', normalized);
+          return {
+            workspace: normalized,
+            storageMode: 'localstorage',
+            activeProjectId: fallbackRec.id,
+            projects: [toProjectSummary(fallbackRec)],
+          };
         }
       }
       localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(INITIAL_WORKSPACE));
     } catch {
       // In-memory only if both IDB and localStorage are unavailable
     }
-    return { workspace: INITIAL_WORKSPACE, storageMode: 'localstorage' };
+    const fallbackRec = buildProjectRecord('local_fallback', INITIAL_WORKSPACE);
+    return {
+      workspace: INITIAL_WORKSPACE,
+      storageMode: 'localstorage',
+      activeProjectId: fallbackRec.id,
+      projects: [toProjectSummary(fallbackRec)],
+    };
   }
 }
 
 export async function saveWorkspaceToBrowser(
-  workspace: ScenarioWorkspace
-): Promise<StorageMode> {
+  workspace: ScenarioWorkspace,
+  projectId?: string
+): Promise<{ storageMode: StorageMode; projectSummary?: LocalProjectSummary }> {
   try {
-    await idbSet(WORKSPACE_KEY, workspace);
-    return 'indexeddb';
-  } catch {
-    try {
-      localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(workspace));
-    } catch {
-      // Ignore storage quota errors
+    let targetId = projectId;
+    let existingCreatedAt: string | undefined;
+    if (!targetId) {
+      targetId =
+        (await idbGetFromStore<string>(META_STORE_NAME, META_ACTIVE_PROJECT_KEY)) ?? undefined;
     }
-    return 'localstorage';
+    if (targetId) {
+      const existing = await idbGetFromStore<StoredLocalProjectRecord>(
+        PROJECTS_STORE_NAME,
+        targetId
+      );
+      existingCreatedAt = existing?.createdAt;
+    } else {
+      targetId = createLocalProjectId();
+    }
+
+    const summary = await saveProjectRecordWithBlobs(targetId, workspace, existingCreatedAt, true);
+    return { storageMode: 'indexeddb', projectSummary: summary };
+  } catch (err) {
+    // Only fallback to localStorage if IndexedDB itself is unavailable (not quota exceeded)
+    if (typeof indexedDB === 'undefined') {
+      try {
+        localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(workspace));
+        return { storageMode: 'localstorage' };
+      } catch (lsErr) {
+        throw new StorageWriteError(
+          formatStorageErrorMessage(lsErr),
+          isQuotaExceededError(lsErr),
+          lsErr
+        );
+      }
+    }
+    if (err instanceof StorageWriteError) throw err;
+    throw new StorageWriteError(
+      formatStorageErrorMessage(err),
+      isQuotaExceededError(err),
+      err
+    );
   }
 }
 
@@ -1756,9 +2356,43 @@ export function triggerDownload(
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
+  // Delayed revoke (30s) so iOS / iPadOS Safari does not abort the download stream prematurely
   window.setTimeout(() => {
     URL.revokeObjectURL(url);
-  }, 5000);
+  }, 30_000);
+}
+
+export async function shareOrDownloadTextFile(
+  filename: string,
+  content: string,
+  mime = 'text/plain;charset=utf-8',
+  preferShare = false
+): Promise<'shared' | 'downloaded' | 'cancelled'> {
+  const blob = new Blob([content], { type: mime });
+  if (
+    preferShare &&
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof File !== 'undefined'
+  ) {
+    try {
+      const file = new File([blob], filename, { type: mime });
+      const canShare =
+        typeof navigator.canShare === 'function'
+          ? navigator.canShare({ files: [file] })
+          : true;
+      if (canShare) {
+        await navigator.share({ files: [file], title: filename });
+        return 'shared';
+      }
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return 'cancelled';
+      }
+    }
+  }
+  triggerDownload(filename, content, mime);
+  return 'downloaded';
 }
 
 function formatSnapshotTimestamp(date: Date): string {
@@ -2020,11 +2654,13 @@ async function deleteHistoryFileFromDirectory(
 }
 
 /**
- * Hybrid persistence manager orchestrating File System Access API,
- * IndexedDB, and localStorage fallback seamlessly.
+ * IndexedDB-first multi-project persistence manager with deduplicated binary media blobs.
+ * Maintains 100% schema compatibility with PC FolioCraft for lossless local file transfer.
  */
 export class StorageManager {
   private directoryHandle: FSDirectoryHandle | null = null;
+  private activeProjectId: string | null = null;
+  private saveCountSinceGc = 0;
 
   getConnectedDirectory(): FSDirectoryHandle | null {
     return this.directoryHandle;
@@ -2034,56 +2670,185 @@ export class StorageManager {
     this.directoryHandle = handle;
   }
 
+  getActiveProjectIdSync(): string | null {
+    return this.activeProjectId;
+  }
+
   async load(): Promise<StorageLoadResult> {
-    let pendingReconnectDirectoryName: string | undefined;
-
-    if (canUseFileSystemAccess()) {
-      try {
-        const storedHandle = await idbGet<FSDirectoryHandle>(DIR_HANDLE_KEY);
-        if (storedHandle) {
-          if (await verifyDirectoryPermission(storedHandle, 'readwrite', false)) {
-            const fromDisk = await readWorkspaceFromDirectory(storedHandle);
-            if (fromDisk) {
-              this.directoryHandle = storedHandle;
-              await saveWorkspaceToBrowser(fromDisk);
-              return {
-                workspace: fromDisk,
-                storageMode: 'filesystem',
-                directoryName: storedHandle.name,
-              };
-            }
-          } else {
-            pendingReconnectDirectoryName = storedHandle.name;
-          }
-        }
-      } catch {
-        // Fallback smoothly to browser storage
-      }
-    }
-
     const browser = await loadWorkspaceFromBrowser();
+    this.activeProjectId = browser.activeProjectId;
     return {
       workspace: browser.workspace,
       storageMode: browser.storageMode,
-      pendingReconnectDirectoryName,
+      activeProjectId: browser.activeProjectId,
+      projects: browser.projects,
     };
   }
 
   async save(workspace: ScenarioWorkspace): Promise<{
     storageMode: StorageMode;
     directoryName?: string;
+    projectSummary?: LocalProjectSummary;
   }> {
-    const browserMode = await saveWorkspaceToBrowser(workspace);
+    const result = await saveWorkspaceToBrowser(workspace, this.activeProjectId ?? undefined);
+    if (result.projectSummary) {
+      this.activeProjectId = result.projectSummary.id;
+    }
+
+    this.saveCountSinceGc++;
+    if (this.saveCountSinceGc >= 12) {
+      this.saveCountSinceGc = 0;
+      void gcOrphanedMediaBlobs();
+    }
 
     if (this.directoryHandle) {
       await writeWorkspaceToDirectory(this.directoryHandle, workspace);
       return {
         storageMode: 'filesystem',
         directoryName: this.directoryHandle.name,
+        projectSummary: result.projectSummary,
       };
     }
 
-    return { storageMode: browserMode };
+    return {
+      storageMode: result.storageMode,
+      projectSummary: result.projectSummary,
+    };
+  }
+
+  async listProjects(): Promise<LocalProjectSummary[]> {
+    try {
+      const records = await idbGetAllFromStore<StoredLocalProjectRecord>(PROJECTS_STORE_NAME);
+      return sortProjectSummaries(records.map(toProjectSummary));
+    } catch {
+      return [];
+    }
+  }
+
+  async switchProject(projectId: string): Promise<{
+    workspace: ScenarioWorkspace;
+    activeProjectId: string;
+    projects: LocalProjectSummary[];
+  }> {
+    const record = await idbGetFromStore<StoredLocalProjectRecord>(PROJECTS_STORE_NAME, projectId);
+    if (!record || !record.workspace) {
+      throw new Error('指定されたプロジェクトが見つかりませんでした。');
+    }
+    await idbSetInStore(META_STORE_NAME, projectId, META_ACTIVE_PROJECT_KEY);
+    this.activeProjectId = projectId;
+    const workspace = await hydrateWorkspaceFromIdb(record.workspace);
+    const projects = await this.listProjects();
+    return { workspace, activeProjectId: projectId, projects };
+  }
+
+  async createLocalProject(workspace: ScenarioWorkspace): Promise<{
+    projectId: string;
+    workspace: ScenarioWorkspace;
+    projects: LocalProjectSummary[];
+  }> {
+    const normalized = normalizeWorkspace(workspace);
+    const projectId = createLocalProjectId();
+    await saveProjectRecordWithBlobs(projectId, normalized, undefined, true);
+    this.activeProjectId = projectId;
+    const projects = await this.listProjects();
+    return { projectId, workspace: normalized, projects };
+  }
+
+  async importAsNewProject(workspace: ScenarioWorkspace): Promise<{
+    projectId: string;
+    workspace: ScenarioWorkspace;
+    projects: LocalProjectSummary[];
+  }> {
+    return this.createLocalProject(workspace);
+  }
+
+  async duplicateProject(projectId: string): Promise<{
+    projectId: string;
+    workspace: ScenarioWorkspace;
+    projects: LocalProjectSummary[];
+  }> {
+    const record = await idbGetFromStore<StoredLocalProjectRecord>(PROJECTS_STORE_NAME, projectId);
+    if (!record || !record.workspace) {
+      throw new Error('複製元のプロジェクトが見つかりませんでした。');
+    }
+    const hydrated = await hydrateWorkspaceFromIdb(record.workspace);
+    const cloned: ScenarioWorkspace = normalizeWorkspace({
+      ...JSON.parse(JSON.stringify(hydrated)),
+      project: {
+        ...hydrated.project,
+        title: `${hydrated.project.title || '無題のプロジェクト'} (コピー)`,
+      },
+    });
+    return this.createLocalProject(cloned);
+  }
+
+  async renameProject(projectId: string, newTitle: string): Promise<LocalProjectSummary[]> {
+    const trimmed = newTitle.trim();
+    if (!trimmed) return this.listProjects();
+    const record = await idbGetFromStore<StoredLocalProjectRecord>(PROJECTS_STORE_NAME, projectId);
+    if (!record) return this.listProjects();
+    const updated: StoredLocalProjectRecord = {
+      ...record,
+      title: trimmed,
+      updatedAt: new Date().toISOString(),
+      workspace: {
+        ...record.workspace,
+        project: {
+          ...record.workspace.project,
+          title: trimmed,
+        },
+      },
+    };
+    await idbSetInStore(PROJECTS_STORE_NAME, updated);
+    return this.listProjects();
+  }
+
+  async deleteLocalProject(projectId: string): Promise<{
+    activeProjectId: string;
+    workspace: ScenarioWorkspace;
+    projects: LocalProjectSummary[];
+  }> {
+    const allBefore = await idbGetAllFromStore<StoredLocalProjectRecord>(PROJECTS_STORE_NAME);
+    if (allBefore.length <= 1) {
+      throw new Error('最後の1件のプロジェクトは削除できません。新規プロジェクトを作成してから削除してください。');
+    }
+
+    const db = await openDatabase();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction([PROJECTS_STORE_NAME, PROJECT_HISTORY_STORE_NAME], 'readwrite');
+        tx.objectStore(PROJECTS_STORE_NAME).delete(projectId);
+        tx.objectStore(PROJECT_HISTORY_STORE_NAME).delete(projectId);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('プロジェクト削除に失敗しました'));
+      });
+    } finally {
+      db.close();
+    }
+
+    void gcOrphanedMediaBlobs();
+
+    const remaining = sortProjectSummaries(
+      allBefore.filter((p) => p.id !== projectId).map(toProjectSummary)
+    );
+    const nextActiveId =
+      this.activeProjectId && this.activeProjectId !== projectId
+        ? this.activeProjectId
+        : remaining[0].id;
+
+    return this.switchProject(nextActiveId);
+  }
+
+  async requestPersistentStorage(): Promise<{ persisted: boolean; supported: boolean }> {
+    return requestPersistentStorage();
+  }
+
+  async getStorageDiagnostics(): Promise<StorageDiagnostics> {
+    return getStorageDiagnostics();
+  }
+
+  async gcOrphanedMediaBlobs(): Promise<number> {
+    return gcOrphanedMediaBlobs();
   }
 
   async connectDirectory(currentWorkspace?: ScenarioWorkspace): Promise<DirectoryConnectResult> {
@@ -2091,7 +2856,7 @@ export class StorageManager {
     if (result.status === 'connected' && result.handle) {
       this.directoryHandle = result.handle;
       if (result.loadedWorkspace) {
-        await saveWorkspaceToBrowser(result.loadedWorkspace);
+        await saveWorkspaceToBrowser(result.loadedWorkspace, this.activeProjectId ?? undefined);
       }
       try {
         await idbSet(DIR_HANDLE_KEY, result.handle);
@@ -2108,7 +2873,7 @@ export class StorageManager {
   ): Promise<void> {
     await writeWorkspaceToDirectory(handle, workspace);
     this.directoryHandle = handle;
-    await saveWorkspaceToBrowser(workspace);
+    await saveWorkspaceToBrowser(workspace, this.activeProjectId ?? undefined);
     try {
       await idbSet(DIR_HANDLE_KEY, handle);
     } catch {
@@ -2120,7 +2885,7 @@ export class StorageManager {
     if (!canUseFileSystemAccess()) {
       return {
         status: 'fallback',
-        message: '現在のブラウザは File System Access API に非対応です。',
+        message: '現在のブラウザでは端末内（IndexedDB）保存を使用します。',
       };
     }
 
@@ -2144,7 +2909,7 @@ export class StorageManager {
       const existing = await readWorkspaceFromDirectory(storedHandle);
       if (existing) {
         this.directoryHandle = storedHandle;
-        await saveWorkspaceToBrowser(existing);
+        await saveWorkspaceToBrowser(existing, this.activeProjectId ?? undefined);
         return {
           status: 'connected',
           handle: storedHandle,
@@ -2161,7 +2926,7 @@ export class StorageManager {
     } catch {
       return {
         status: 'fallback',
-        message: 'フォルダの再接続に失敗しました。「フォルダ連携」から再選択してください。',
+        message: 'フォルダの再接続に失敗しました。',
       };
     }
   }
@@ -2177,15 +2942,15 @@ export class StorageManager {
 
   async resetToBrowserWorkspace(newWorkspace: ScenarioWorkspace): Promise<StorageMode> {
     await this.disconnectDirectory();
-    return saveWorkspaceToBrowser(newWorkspace);
+    const res = await saveWorkspaceToBrowser(newWorkspace, this.activeProjectId ?? undefined);
+    return res.storageMode;
   }
 
   async pickParentDirectoryForNewProject(): Promise<ParentDirectoryPickResult> {
     if (!canUseFileSystemAccess()) {
       return {
         status: 'unsupported',
-        message:
-          '現在のブラウザはローカルフォルダ作成（File System Access API）に非対応です。Google Chrome のご利用を推奨します。非対応環境ではメニュー内の「ブラウザ内データを初期化して新規作成（予備）」をご利用ください。',
+        message: 'モバイル・タブレット版では端末内（IndexedDB）に複数プロジェクトを直接作成・管理できます。',
       };
     }
 
@@ -2198,8 +2963,7 @@ export class StorageManager {
       }
       return {
         status: 'restricted',
-        message:
-          '現在の表示環境（プレビュー iframe 等）ではローカルフォルダへの直接アクセスが制限されています。Google Chrome の通常タブまたは PWA ウィンドウから実行してください。',
+        message: '現在の環境ではフォルダ直接参照が制限されています。端末内プロジェクト管理をご利用ください。',
       };
     }
   }
@@ -2229,8 +2993,21 @@ export class StorageManager {
   async listHistory(): Promise<HistorySnapshot[]> {
     if (this.directoryHandle) {
       const fromDisk = await readHistoryFromDirectory(this.directoryHandle);
-      await saveHistoryToBrowser(fromDisk);
+      if (this.activeProjectId) {
+        try {
+          await saveProjectHistoryWithBlobs(this.activeProjectId, fromDisk);
+        } catch {
+          // Ignore mirror failure
+        }
+      }
       return fromDisk;
+    }
+    if (this.activeProjectId) {
+      try {
+        return await loadProjectHistoryFromIdb(this.activeProjectId);
+      } catch {
+        // Fallback to legacy browser history if IDB unavailable
+      }
     }
     return loadHistoryFromBrowser();
   }
@@ -2252,11 +3029,26 @@ export class StorageManager {
         this.directoryHandle,
         snapshot
       );
-      await saveHistoryToBrowser(rotatedFromDisk);
+      if (this.activeProjectId) {
+        await saveProjectHistoryWithBlobs(this.activeProjectId, rotatedFromDisk);
+      }
       return {
         snapshot,
         snapshots: rotatedFromDisk,
         savedToDirectory: true,
+      };
+    }
+
+    if (this.activeProjectId) {
+      const rotated = await saveProjectHistoryWithBlobs(this.activeProjectId, [
+        snapshot,
+        ...currentList,
+      ]);
+      void gcOrphanedMediaBlobs();
+      return {
+        snapshot,
+        snapshots: rotated,
+        savedToDirectory: false,
       };
     }
 
@@ -2277,6 +3069,11 @@ export class StorageManager {
     const nextList = currentList.filter(
       (s) => s.id !== snapshotId && s.filename !== snapshotId
     );
+    if (this.activeProjectId) {
+      const saved = await saveProjectHistoryWithBlobs(this.activeProjectId, nextList);
+      void gcOrphanedMediaBlobs();
+      return saved;
+    }
     return saveHistoryToBrowser(nextList);
   }
 }

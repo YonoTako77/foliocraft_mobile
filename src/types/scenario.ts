@@ -541,6 +541,7 @@ export interface SaveStatus {
   nextAutoSaveAt?: number;
   hasPendingChanges?: boolean;
   notice?: string;
+  errorMessage?: string;
 }
 
 export type HistorySnapshotReason = 'auto' | 'manual';

@@ -51,7 +51,7 @@ export const BrushSizeControl: React.FC<BrushSizeControlProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    const handlePointerDownOutside = (e: MouseEvent) => {
+    const handlePointerDownOutside = (e: PointerEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
@@ -59,10 +59,10 @@ export const BrushSizeControl: React.FC<BrushSizeControlProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
-    document.addEventListener('mousedown', handlePointerDownOutside);
+    document.addEventListener('pointerdown', handlePointerDownOutside);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.removeEventListener('mousedown', handlePointerDownOutside);
+      document.removeEventListener('pointerdown', handlePointerDownOutside);
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [open]);
@@ -104,9 +104,9 @@ export const BrushSizeControl: React.FC<BrushSizeControlProps> = ({
           onClick={() => onChangeSizePx(clampBrushSizePx(sizePx - 1))}
           title={`${toolLabel}を1px細く ([ キー)`}
           aria-label={`${toolLabel}を1px細く`}
-          className="flex h-6 w-5 items-center justify-center rounded-l text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-35"
+          className="flex h-8 w-7 sm:h-7 sm:w-6 items-center justify-center rounded-l text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-35"
         >
-          <Minus className="h-2.5 w-2.5" />
+          <Minus className="h-3 w-3" />
         </button>
 
         <div className="flex items-center border-x border-slate-200 px-1.5">
@@ -152,7 +152,7 @@ export const BrushSizeControl: React.FC<BrushSizeControlProps> = ({
                 e.currentTarget.blur();
               }
             }}
-            className="font-code w-7 bg-transparent py-0.5 text-right text-[11px] font-semibold text-slate-900 tabular-nums focus:outline-none"
+            className="font-code w-8 sm:w-7 bg-transparent py-1 text-right text-xs sm:text-[11px] font-semibold text-slate-900 tabular-nums focus:outline-none"
           />
           <span className="font-code ml-0.5 select-none text-[10px] text-slate-400">px</span>
         </div>
@@ -163,9 +163,9 @@ export const BrushSizeControl: React.FC<BrushSizeControlProps> = ({
           onClick={() => onChangeSizePx(clampBrushSizePx(sizePx + 1))}
           title={`${toolLabel}を1px太く (] キー)`}
           aria-label={`${toolLabel}を1px太く`}
-          className="flex h-6 w-5 items-center justify-center text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-35"
+          className="flex h-8 w-7 sm:h-7 sm:w-6 items-center justify-center text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-35"
         >
-          <Plus className="h-2.5 w-2.5" />
+          <Plus className="h-3 w-3" />
         </button>
 
         <button
@@ -175,7 +175,7 @@ export const BrushSizeControl: React.FC<BrushSizeControlProps> = ({
           aria-expanded={open}
           aria-label={`${toolLabel}サイズパネルを開く`}
           title={`${toolLabel}のサイズスライダー・プリセットを開く`}
-          className={`flex h-6 items-center gap-1 rounded-r border-l border-slate-200 px-1.5 transition-colors ${
+          className={`flex h-8 sm:h-7 items-center gap-1 rounded-r border-l border-slate-200 px-2 sm:px-1.5 transition-colors ${
             open
               ? 'bg-slate-100 text-slate-900'
               : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'
@@ -192,7 +192,7 @@ export const BrushSizeControl: React.FC<BrushSizeControlProps> = ({
               backgroundColor: isEraser ? '#ffffff' : previewColor,
             }}
           />
-          <ChevronDown className={`h-3 w-3 transition-transform ${open ? 'rotate-180' : ''}`} />
+          <ChevronDown className={`h-3.5 w-3.5 sm:h-3 sm:w-3 transition-transform ${open ? 'rotate-180' : ''}`} />
         </button>
       </div>
 
@@ -270,7 +270,7 @@ export const BrushSizeControl: React.FC<BrushSizeControlProps> = ({
                     key={preset}
                     type="button"
                     onClick={() => onChangeSizePx(preset)}
-                    className={`font-code rounded border py-1 text-[10px] font-medium transition-colors tabular-nums ${
+                    className={`font-code min-h-[34px] rounded border py-1.5 text-xs sm:text-[10px] font-medium transition-colors tabular-nums ${
                       active
                         ? isAdult
                           ? 'border-rose-600 bg-rose-600 text-white'
@@ -347,9 +347,9 @@ export const BrushSizeInlineSlider: React.FC<BrushSizeInlineSliderProps> = ({
           disabled={sizePx <= BRUSH_SIZE_MIN_PX}
           onClick={() => onChangeSizePx(clampBrushSizePx(sizePx - 1))}
           aria-label={`${toolLabel}を1px細く`}
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-35"
+          className="flex h-7 w-7 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-35"
         >
-          <Minus className="h-2.5 w-2.5" />
+          <Minus className="h-3 w-3" />
         </button>
         <input
           type="range"
@@ -366,9 +366,9 @@ export const BrushSizeInlineSlider: React.FC<BrushSizeInlineSliderProps> = ({
           disabled={sizePx >= BRUSH_SIZE_MAX_PX}
           onClick={() => onChangeSizePx(clampBrushSizePx(sizePx + 1))}
           aria-label={`${toolLabel}を1px太く`}
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-35"
+          className="flex h-7 w-7 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-35"
         >
-          <Plus className="h-2.5 w-2.5" />
+          <Plus className="h-3 w-3" />
         </button>
       </div>
 
@@ -380,7 +380,7 @@ export const BrushSizeInlineSlider: React.FC<BrushSizeInlineSliderProps> = ({
               key={preset}
               type="button"
               onClick={() => onChangeSizePx(preset)}
-              className={`font-code rounded border py-0.5 text-[9px] font-medium transition-colors tabular-nums ${
+              className={`font-code rounded border py-1.5 sm:py-1 text-[10px] font-medium transition-colors tabular-nums ${
                 active
                   ? isAdult
                     ? 'border-rose-600 bg-rose-600 text-white'
