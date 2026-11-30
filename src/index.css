@@ -1,0 +1,97 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: "Noto Sans JP", system-ui, -apple-system, sans-serif;
+    --font-serif: "Shippori Mincho", "Yu Mincho", "Hiragino Mincho ProN", serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-feature-settings: "palt";
+  }
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+}
+
+.font-code {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Vertical Japanese Manuscript Mode */
+.writing-vertical {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  line-height: 2;
+  letter-spacing: 0.04em;
+}
+
+/* Japanese Novel Ruby & Bouten (works in both horizontal and vertical-rl) */
+.novel-bouten {
+  text-emphasis-style: filled dot;
+  -webkit-text-emphasis-style: filled dot;
+  text-emphasis-position: over right;
+  -webkit-text-emphasis-position: over right;
+}
+
+.novel-ruby {
+  ruby-align: center;
+}
+
+.novel-ruby rt {
+  font-size: 0.62em;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  opacity: 0.9;
+}
+
+/* Subtle custom scrollbars for 3-pane IDE */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.25);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.45);
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .manga-name-print-sheet,
+  .manga-name-print-sheet * {
+    visibility: visible;
+  }
+  .manga-name-print-sheet {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: auto;
+    overflow: visible !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .manga-name-no-print {
+    display: none !important;
+  }
+}
+
