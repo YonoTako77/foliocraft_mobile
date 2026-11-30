@@ -1,0 +1,24 @@
+node_modules/
+build/
+dist/
+dev-dist/
+coverage/
+.DS_Store
+Thumbs.db
+*.log
+*.swp
+*.local
+.vscode/
+.idea/
+.env*
+!.env.example
+
+# Local scenario workspace data & exports (prevent accidental commit)
+project.json
+characters/
+world/
+plots/
+scenes/
+history/
+*_normal.txt
+*_r18.txt
