@@ -153,7 +153,7 @@ export const TagEditorBar: React.FC<TagEditorBarProps> = ({
           }}
           placeholder={placeholder}
           aria-label="タグを追加"
-          className={`w-28 rounded border border-dashed border-slate-300 bg-transparent px-1.5 py-0.5 text-[11px] text-slate-700 placeholder:text-slate-400 focus:bg-white focus:outline-none ${focusBorderClass}`}
+          className={`w-36 sm:w-28 rounded border border-dashed border-slate-300 bg-transparent px-1.5 py-0.5 text-[11px] text-slate-700 placeholder:text-slate-400 focus:bg-white focus:outline-none ${focusBorderClass}`}
         />
         {draft.trim() && (
           <button

@@ -4495,7 +4495,7 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-dvh w-screen flex-col overflow-hidden bg-slate-50 text-slate-900">
+    <div className="app-viewport-shell flex w-full flex-col overflow-hidden bg-slate-50 text-slate-900">
       <HeaderBar
         projectTitle={workspace.project.title}
         projectCount={Math.max(1, localProjects.length)}

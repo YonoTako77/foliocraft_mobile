@@ -26,6 +26,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* App shell height driven by visualViewport when virtual keyboard is open */
+.app-viewport-shell {
+  height: var(--app-height, 100dvh);
+}
+
 /* Mobile & Tablet safe-area insets and touch ergonomics */
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -33,6 +38,28 @@
 
 .pt-safe {
   padding-top: env(safe-area-inset-top, 0px);
+}
+
+html,
+body {
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Prevent iOS / iPadOS Safari & PWA focus auto-zoom on inputs < 16px and double-tap zoom */
+@media (pointer: coarse), (hover: none) {
+  html,
+  body {
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]),
+  textarea,
+  select {
+    font-size: 16px !important;
+    scroll-margin-bottom: 120px;
+  }
 }
 
 @media (max-width: 767px) {

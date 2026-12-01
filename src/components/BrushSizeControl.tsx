@@ -152,7 +152,7 @@ export const BrushSizeControl: React.FC<BrushSizeControlProps> = ({
                 e.currentTarget.blur();
               }
             }}
-            className="font-code w-8 sm:w-7 bg-transparent py-1 text-right text-xs sm:text-[11px] font-semibold text-slate-900 tabular-nums focus:outline-none"
+            className="font-code w-11 sm:w-8 bg-transparent py-1 text-right text-xs sm:text-[11px] font-semibold text-slate-900 tabular-nums focus:outline-none"
           />
           <span className="font-code ml-0.5 select-none text-[10px] text-slate-400">px</span>
         </div>
