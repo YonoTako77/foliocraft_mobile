@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -52,6 +52,11 @@ import {
   type TagMatchMode,
 } from '../utils/tagCloudUtils';
 import { TagCloud } from './TagCloud';
+import {
+  loadLeftPaneViewState,
+  saveLeftPaneViewState,
+  type LeftPaneOpenFolders,
+} from '../utils/paneViewState';
 
 interface LeftTreePaneProps {
   activeMode: ActiveMode;
@@ -162,6 +167,8 @@ interface LeftTreePaneProps {
   onClearTags: () => void;
   onOpenTagManager?: () => void;
   isOverlay?: boolean;
+  isVisible?: boolean;
+  projectKey?: string;
   onClose?: () => void;
 }
 
@@ -247,6 +254,8 @@ export const LeftTreePane: React.FC<LeftTreePaneProps> = ({
   onClearTags,
   onOpenTagManager,
   isOverlay = false,
+  isVisible = true,
+  projectKey,
   onClose,
 }) => {
   const isTagFiltering = selectedTags.length > 0;
@@ -284,19 +293,147 @@ export const LeftTreePane: React.FC<LeftTreePaneProps> = ({
     filteredScenes.length +
     filteredIllustrations.length;
 
-  const [openFolders, setOpenFolders] = useState({
-    ideas: true,
-    characters: true,
-    world: true,
-    plots: true,
-    scenes: true,
-    illustrations: true,
+  const initialViewStateRef = useRef(loadLeftPaneViewState(projectKey));
+  const [openFolders, setOpenFolders] = useState<LeftPaneOpenFolders>(
+    () => initialViewStateRef.current.openFolders
+  );
+  const [closedIdeaSubfolders, setClosedIdeaSubfolders] = useState<Record<string, boolean>>(
+    () => initialViewStateRef.current.closedIdeaSubfolders
+  );
+  const [closedCharSubfolders, setClosedCharSubfolders] = useState<Record<string, boolean>>(
+    () => initialViewStateRef.current.closedCharSubfolders
+  );
+  const [closedWorldSubfolders, setClosedWorldSubfolders] = useState<Record<string, boolean>>(
+    () => initialViewStateRef.current.closedWorldSubfolders
+  );
+  const [closedSceneSubfolders, setClosedSceneSubfolders] = useState<Record<string, boolean>>(
+    () => initialViewStateRef.current.closedSceneSubfolders
+  );
+  const [closedIllustSubfolders, setClosedIllustSubfolders] = useState<Record<string, boolean>>(
+    () => initialViewStateRef.current.closedIllustSubfolders
+  );
+
+  const treeScrollRef = useRef<HTMLDivElement>(null);
+  const savedScrollTopRef = useRef<number>(initialViewStateRef.current.scrollTop);
+  const isVisibleRef = useRef<boolean>(isVisible);
+  isVisibleRef.current = isVisible;
+  const isRestoringScrollRef = useRef<boolean>(false);
+  const lastLoadedProjectKeyRef = useRef<string | undefined>(projectKey);
+  const persistTimerRef = useRef<number | null>(null);
+  const latestFolderStateRef = useRef({
+    openFolders,
+    closedIdeaSubfolders,
+    closedCharSubfolders,
+    closedWorldSubfolders,
+    closedSceneSubfolders,
+    closedIllustSubfolders,
   });
-  const [closedIdeaSubfolders, setClosedIdeaSubfolders] = useState<Record<string, boolean>>({});
-  const [closedCharSubfolders, setClosedCharSubfolders] = useState<Record<string, boolean>>({});
-  const [closedWorldSubfolders, setClosedWorldSubfolders] = useState<Record<string, boolean>>({});
-  const [closedSceneSubfolders, setClosedSceneSubfolders] = useState<Record<string, boolean>>({});
-  const [closedIllustSubfolders, setClosedIllustSubfolders] = useState<Record<string, boolean>>({});
+  latestFolderStateRef.current = {
+    openFolders,
+    closedIdeaSubfolders,
+    closedCharSubfolders,
+    closedWorldSubfolders,
+    closedSceneSubfolders,
+    closedIllustSubfolders,
+  };
+
+  const skipNextPersistRef = useRef<boolean>(!projectKey);
+
+  const schedulePersistLeftState = useCallback(
+    (delayMs = 200) => {
+      if (!projectKey) return;
+      if (persistTimerRef.current !== null) {
+        window.clearTimeout(persistTimerRef.current);
+      }
+      persistTimerRef.current = window.setTimeout(() => {
+        persistTimerRef.current = null;
+        saveLeftPaneViewState(projectKey, {
+          ...latestFolderStateRef.current,
+          scrollTop: savedScrollTopRef.current,
+        });
+      }, delayMs);
+    },
+    [projectKey]
+  );
+
+  // Reload saved folder state & scroll position when switching projects (runs before scroll restore)
+  useLayoutEffect(() => {
+    if (lastLoadedProjectKeyRef.current === projectKey) return;
+    lastLoadedProjectKeyRef.current = projectKey;
+    if (!projectKey) return;
+    if (persistTimerRef.current !== null) {
+      window.clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+    }
+    const loaded = loadLeftPaneViewState(projectKey);
+    skipNextPersistRef.current = true;
+    setOpenFolders(loaded.openFolders);
+    setClosedIdeaSubfolders(loaded.closedIdeaSubfolders);
+    setClosedCharSubfolders(loaded.closedCharSubfolders);
+    setClosedWorldSubfolders(loaded.closedWorldSubfolders);
+    setClosedSceneSubfolders(loaded.closedSceneSubfolders);
+    setClosedIllustSubfolders(loaded.closedIllustSubfolders);
+    savedScrollTopRef.current = loaded.scrollTop;
+  }, [projectKey]);
+
+  // Persist folder open/close changes
+  useEffect(() => {
+    if (!projectKey) return;
+    if (skipNextPersistRef.current) {
+      skipNextPersistRef.current = false;
+      return;
+    }
+    schedulePersistLeftState(120);
+  }, [
+    projectKey,
+    openFolders,
+    closedIdeaSubfolders,
+    closedCharSubfolders,
+    closedWorldSubfolders,
+    closedSceneSubfolders,
+    closedIllustSubfolders,
+    schedulePersistLeftState,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (persistTimerRef.current !== null) {
+        window.clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Restore scrollTop whenever the left pane becomes visible or switches project
+  useLayoutEffect(() => {
+    if (!isVisible) return;
+    const el = treeScrollRef.current;
+    if (!el) return;
+    const targetTop = savedScrollTopRef.current;
+    isRestoringScrollRef.current = true;
+    el.scrollTop = targetTop;
+    const rafId = window.requestAnimationFrame(() => {
+      if (treeScrollRef.current && isVisibleRef.current) {
+        treeScrollRef.current.scrollTop = savedScrollTopRef.current;
+      }
+      isRestoringScrollRef.current = false;
+    });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      isRestoringScrollRef.current = false;
+    };
+  }, [isVisible, projectKey]);
+
+  const handleTreeScroll = useCallback(
+    (e: React.UIEvent<HTMLDivElement>) => {
+      if (!isVisibleRef.current || isRestoringScrollRef.current) return;
+      const el = e.currentTarget;
+      if (el.clientHeight === 0) return;
+      savedScrollTopRef.current = el.scrollTop;
+      schedulePersistLeftState(250);
+    },
+    [schedulePersistLeftState]
+  );
 
   // Create idea folder inline state
   const [isAddingIdeaFolder, setIsAddingIdeaFolder] = useState(false);
@@ -1596,7 +1733,11 @@ export const LeftTreePane: React.FC<LeftTreePaneProps> = ({
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto px-2 py-2.5 space-y-3 text-xs">
+      <div
+        ref={treeScrollRef}
+        onScroll={handleTreeScroll}
+        className="flex-1 overflow-y-auto px-2 py-2.5 space-y-3 text-xs"
+      >
         {isTagFiltering && totalTagMatchedCount === 0 && (
           <div className="rounded-md border border-slate-200 bg-white px-3 py-4 text-center">
             <p className="text-[11px] font-medium text-slate-700">

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookMarked,
@@ -63,8 +63,14 @@ import {
   type TagMatchMode,
 } from '../utils/tagCloudUtils';
 import { TagCloud } from './TagCloud';
+import {
+  loadRightPaneViewState,
+  saveRightPaneViewState,
+  type InspectorTabKey,
+  type ReferenceModeKey,
+} from '../utils/paneViewState';
 
-type InspectorTab = 'reference' | 'proofread' | 'guide';
+type InspectorTab = InspectorTabKey;
 
 interface RightInspectorPaneProps {
   activeMode: ActiveMode;
@@ -85,6 +91,8 @@ interface RightInspectorPaneProps {
   onOpenIllustrationBoard?: () => void;
   onFilterByTag?: (tag: string) => void;
   isOverlay?: boolean;
+  isVisible?: boolean;
+  projectKey?: string;
   onClose?: () => void;
 }
 
@@ -107,25 +115,36 @@ export const RightInspectorPane: React.FC<RightInspectorPaneProps> = ({
   onOpenIllustrationBoard,
   onFilterByTag,
   isOverlay = false,
+  isVisible = true,
+  projectKey,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<InspectorTab>('reference');
-  const [referenceMode, setReferenceMode] = useState<
-    'character' | 'world' | 'illustration' | 'idea'
-  >('character');
-  const [manualCharId, setManualCharId] = useState<string>('');
+  const initialViewStateRef = useRef(loadRightPaneViewState(projectKey));
+  const [activeTab, setActiveTab] = useState<InspectorTab>(
+    () => initialViewStateRef.current.activeTab
+  );
+  const [referenceMode, setReferenceMode] = useState<ReferenceModeKey>(
+    () => initialViewStateRef.current.referenceMode
+  );
+  const [manualCharId, setManualCharId] = useState<string>(
+    () => initialViewStateRef.current.manualCharId
+  );
   const [selectedWorldFolderFilter, setSelectedWorldFolderFilter] = useState<string>('__all__');
   const [worldSearchQuery, setWorldSearchQuery] = useState<string>('');
   const [selectedWorldTags, setSelectedWorldTags] = useState<string[]>([]);
   const [worldTagMatchMode, setWorldTagMatchMode] = useState<TagMatchMode>('and');
-  const [selectedWorldId, setSelectedWorldId] = useState<string>('');
+  const [selectedWorldId, setSelectedWorldId] = useState<string>(
+    () => initialViewStateRef.current.selectedWorldId
+  );
   const [selectedIdeaFolderFilter, setSelectedIdeaFolderFilter] = useState<string>('__all__');
   const [selectedIdeaStatusFilter, setSelectedIdeaStatusFilter] = useState<'all' | IdeaStatus>('all');
   const [selectedIdeaKindFilter, setSelectedIdeaKindFilter] = useState<'all' | IdeaKind>('all');
   const [ideaSearchQuery, setIdeaSearchQuery] = useState<string>('');
   const [selectedIdeaTags, setSelectedIdeaTags] = useState<string[]>([]);
   const [ideaTagMatchMode, setIdeaTagMatchMode] = useState<TagMatchMode>('and');
-  const [selectedIdeaId, setSelectedIdeaId] = useState<string>('');
+  const [selectedIdeaId, setSelectedIdeaId] = useState<string>(
+    () => initialViewStateRef.current.selectedIdeaId
+  );
   const [ideaLightboxIndex, setIdeaLightboxIndex] = useState<number | null>(null);
   const [selectedIllustFolderFilter, setSelectedIllustFolderFilter] = useState<string>('__all__');
   const [selectedIllustStatusFilter, setSelectedIllustStatusFilter] = useState<
@@ -134,7 +153,9 @@ export const RightInspectorPane: React.FC<RightInspectorPaneProps> = ({
   const [illustSearchQuery, setIllustSearchQuery] = useState<string>('');
   const [selectedIllustTags, setSelectedIllustTags] = useState<string[]>([]);
   const [illustTagMatchMode, setIllustTagMatchMode] = useState<TagMatchMode>('and');
-  const [selectedIllustId, setSelectedIllustId] = useState<string>('');
+  const [selectedIllustId, setSelectedIllustId] = useState<string>(
+    () => initialViewStateRef.current.selectedIllustId
+  );
   const [selectedIllustImageIdx, setSelectedIllustImageIdx] = useState<number>(0);
   const [illustLightboxIndex, setIllustLightboxIndex] = useState<number | null>(null);
   const [insertedIdeaKey, setInsertedIdeaKey] = useState<string | null>(null);
@@ -144,6 +165,135 @@ export const RightInspectorPane: React.FC<RightInspectorPaneProps> = ({
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [selectedWorldImageIdx, setSelectedWorldImageIdx] = useState(0);
   const [worldLightboxIndex, setWorldLightboxIndex] = useState<number | null>(null);
+
+  const currentScrollKey =
+    activeTab === 'reference' ? `reference:${referenceMode}` : activeTab;
+  const bodyScrollRef = useRef<HTMLDivElement>(null);
+  const scrollByKeyRef = useRef<Record<string, number>>({
+    ...initialViewStateRef.current.scrollByKey,
+  });
+  const currentScrollKeyRef = useRef<string>(currentScrollKey);
+  currentScrollKeyRef.current = currentScrollKey;
+  const isVisibleRef = useRef<boolean>(isVisible);
+  isVisibleRef.current = isVisible;
+  const isRestoringScrollRef = useRef<boolean>(false);
+  const lastLoadedProjectKeyRef = useRef<string | undefined>(projectKey);
+  const persistTimerRef = useRef<number | null>(null);
+  const latestRightStateRef = useRef({
+    activeTab,
+    referenceMode,
+    manualCharId,
+    selectedWorldId,
+    selectedIdeaId,
+    selectedIllustId,
+  });
+  latestRightStateRef.current = {
+    activeTab,
+    referenceMode,
+    manualCharId,
+    selectedWorldId,
+    selectedIdeaId,
+    selectedIllustId,
+  };
+
+  const skipNextPersistRef = useRef<boolean>(!projectKey);
+
+  const schedulePersistRightState = useCallback(
+    (delayMs = 200) => {
+      if (!projectKey) return;
+      if (persistTimerRef.current !== null) {
+        window.clearTimeout(persistTimerRef.current);
+      }
+      persistTimerRef.current = window.setTimeout(() => {
+        persistTimerRef.current = null;
+        saveRightPaneViewState(projectKey, {
+          ...latestRightStateRef.current,
+          scrollByKey: scrollByKeyRef.current,
+        });
+      }, delayMs);
+    },
+    [projectKey]
+  );
+
+  // Reload saved tab, selection, and per-tab scroll positions when switching projects
+  useLayoutEffect(() => {
+    if (lastLoadedProjectKeyRef.current === projectKey) return;
+    lastLoadedProjectKeyRef.current = projectKey;
+    if (!projectKey) return;
+    if (persistTimerRef.current !== null) {
+      window.clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+    }
+    const loaded = loadRightPaneViewState(projectKey);
+    skipNextPersistRef.current = true;
+    setActiveTab(loaded.activeTab);
+    setReferenceMode(loaded.referenceMode);
+    setManualCharId(loaded.manualCharId);
+    setSelectedWorldId(loaded.selectedWorldId);
+    setSelectedIdeaId(loaded.selectedIdeaId);
+    setSelectedIllustId(loaded.selectedIllustId);
+    scrollByKeyRef.current = { ...loaded.scrollByKey };
+  }, [projectKey]);
+
+  // Persist tab / sub-tab / selection changes
+  useEffect(() => {
+    if (!projectKey) return;
+    if (skipNextPersistRef.current) {
+      skipNextPersistRef.current = false;
+      return;
+    }
+    schedulePersistRightState(120);
+  }, [
+    projectKey,
+    activeTab,
+    referenceMode,
+    manualCharId,
+    selectedWorldId,
+    selectedIdeaId,
+    selectedIllustId,
+    schedulePersistRightState,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (persistTimerRef.current !== null) {
+        window.clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Restore scrollTop for the active tab/sub-tab whenever pane becomes visible or tab changes
+  useLayoutEffect(() => {
+    if (!isVisible) return;
+    const el = bodyScrollRef.current;
+    if (!el) return;
+    const targetTop = scrollByKeyRef.current[currentScrollKey] ?? 0;
+    isRestoringScrollRef.current = true;
+    el.scrollTop = targetTop;
+    const rafId = window.requestAnimationFrame(() => {
+      if (bodyScrollRef.current && isVisibleRef.current) {
+        bodyScrollRef.current.scrollTop =
+          scrollByKeyRef.current[currentScrollKeyRef.current] ?? 0;
+      }
+      isRestoringScrollRef.current = false;
+    });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      isRestoringScrollRef.current = false;
+    };
+  }, [isVisible, currentScrollKey, projectKey]);
+
+  const handleBodyScroll = useCallback(
+    (e: React.UIEvent<HTMLDivElement>) => {
+      if (!isVisibleRef.current || isRestoringScrollRef.current) return;
+      const el = e.currentTarget;
+      if (el.clientHeight === 0) return;
+      scrollByKeyRef.current[currentScrollKeyRef.current] = el.scrollTop;
+      schedulePersistRightState(250);
+    },
+    [schedulePersistRightState]
+  );
 
   const handleInsertReferenceImage = (key: string, ref: string, caption: string) => {
     const tag = formatSceneImageTag(ref, caption);
@@ -706,7 +856,11 @@ export const RightInspectorPane: React.FC<RightInspectorPaneProps> = ({
       </div>
 
       {/* Tab Body */}
-      <div className="flex-1 overflow-y-auto p-3.5 pb-14">
+      <div
+        ref={bodyScrollRef}
+        onScroll={handleBodyScroll}
+        className="flex-1 overflow-y-auto p-3.5 pb-14"
+      >
         {/* TAB 1: Reference */}
         {activeTab === 'reference' && (
           <div className="space-y-4">
@@ -2578,10 +2732,10 @@ export const RightInspectorPane: React.FC<RightInspectorPaneProps> = ({
           </div>
         )}
 
-        {/* TAB 3: App Usage Guide */}
-        {activeTab === 'guide' && (
+        {/* TAB 3: App Usage Guide (kept mounted via hidden so search & open sections persist) */}
+        <div className={activeTab === 'guide' ? '' : 'hidden'}>
           <UsageGuideTab activeMode={activeMode} selectedItemType={selectedItemType} />
-        )}
+        </div>
       </div>
 
       <ImageLightboxModal

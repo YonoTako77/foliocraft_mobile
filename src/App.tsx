@@ -4412,6 +4412,8 @@ export default function App() {
         setIsTagManagerOpen(true);
       }}
       isOverlay={isLeftOverlay}
+      isVisible={showLeftPane}
+      projectKey={hydrated ? activeProjectId || workspace.project.title : undefined}
       onClose={isLeftOverlay ? () => setLeftPaneOpen(false) : undefined}
     />
   );
@@ -4458,6 +4460,8 @@ export default function App() {
         handleReverseFilterByTag(tag);
       }}
       isOverlay={isRightOverlay}
+      isVisible={showRightPane}
+      projectKey={hydrated ? activeProjectId || workspace.project.title : undefined}
       onClose={isRightOverlay ? () => setRightPaneOpen(false) : undefined}
     />
   );
@@ -4767,20 +4771,28 @@ export default function App() {
           !virtualKeyboardOpen ? 'pb-14 md:pb-0' : ''
         }`}
       >
-        {/* Left Pane: Docked Inline (wide / medium) */}
-        {showLeftPane && !isLeftOverlay && leftTreeElement}
-
-        {/* Left Pane: Slide-over Overlay Drawer (narrow < 1024px) */}
-        {showLeftPane && isLeftOverlay && (
-          <div className="fixed inset-0 z-40 flex">
+        {/* Left Pane: Always-mounted single container (switches CSS between Docked / Overlay / Hidden to preserve tree state & scroll) */}
+        <div
+          aria-hidden={!showLeftPane}
+          className={
+            !showLeftPane
+              ? 'hidden'
+              : isLeftOverlay
+                ? 'fixed inset-0 z-40 flex'
+                : 'flex h-full shrink-0'
+          }
+        >
+          {showLeftPane && isLeftOverlay && (
             <div
               className="fixed inset-0 bg-slate-900/30 backdrop-blur-[1px]"
               onClick={() => setLeftPaneOpen(false)}
               aria-hidden="true"
             />
-            <div className="relative z-10 flex h-full">{leftTreeElement}</div>
+          )}
+          <div className={isLeftOverlay ? 'relative z-10 flex h-full' : 'flex h-full'}>
+            {leftTreeElement}
           </div>
-        )}
+        </div>
 
         {/* Center Pane: Scene Editor / Character Editor / Plot Board (@container for pane-aware responsiveness) */}
         <main className="@container flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -5036,20 +5048,28 @@ export default function App() {
           )}
         </main>
 
-        {/* Right Pane: Docked Inline (wide >= 1280px) */}
-        {showRightPane && !isRightOverlay && rightInspectorElement}
-
-        {/* Right Pane: Slide-over Overlay Drawer (medium / narrow < 1280px) */}
-        {showRightPane && isRightOverlay && (
-          <div className="fixed inset-0 z-40 flex justify-end">
+        {/* Right Pane: Always-mounted single container (switches CSS between Docked / Overlay / Hidden to preserve tabs & scroll) */}
+        <div
+          aria-hidden={!showRightPane}
+          className={
+            !showRightPane
+              ? 'hidden'
+              : isRightOverlay
+                ? 'fixed inset-0 z-40 flex justify-end'
+                : 'flex h-full shrink-0'
+          }
+        >
+          {showRightPane && isRightOverlay && (
             <div
               className="fixed inset-0 bg-slate-900/30 backdrop-blur-[1px]"
               onClick={() => setRightPaneOpen(false)}
               aria-hidden="true"
             />
-            <div className="relative z-10 flex h-full">{rightInspectorElement}</div>
+          )}
+          <div className={isRightOverlay ? 'relative z-10 flex h-full' : 'flex h-full'}>
+            {rightInspectorElement}
           </div>
-        )}
+        </div>
       </div>
 
       <MobileBottomNav
