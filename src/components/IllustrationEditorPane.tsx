@@ -69,6 +69,7 @@ import type { TagCloudItem } from '../utils/tagCloudUtils';
 import { ImageLightboxModal } from './CharacterImageGallery';
 import type { ImageExportModalPreset } from './ImageAssetExportModal';
 import { TagEditorBar } from './TagEditorBar';
+import { AnchoredPopover } from './AnchoredPopover';
 
 type DetailTab = 'spec' | 'links' | 'progress';
 
@@ -173,17 +174,6 @@ export const IllustrationEditorPane: React.FC<IllustrationEditorPaneProps> = ({
     const mainIdx = visibleImages.findIndex((img) => img.id === illustration.mainImageId);
     setSelectedImageIdx(mainIdx >= 0 ? mainIdx : 0);
   }, [illustration.id]);
-
-  useEffect(() => {
-    if (!showSaveFormatMenu) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (saveFormatMenuRef.current && !saveFormatMenuRef.current.contains(e.target as Node)) {
-        setShowSaveFormatMenu(false);
-      }
-    };
-    window.addEventListener('mousedown', handleOutside);
-    return () => window.removeEventListener('mousedown', handleOutside);
-  }, [showSaveFormatMenu]);
 
   useEffect(() => {
     if (visibleImages.length === 0) {
@@ -705,34 +695,39 @@ export const IllustrationEditorPane: React.FC<IllustrationEditorPaneProps> = ({
                           <span>画像保存</span>
                           <ChevronDown className="h-3 w-3 text-slate-400" />
                         </button>
-                        {showSaveFormatMenu && (
-                          <div className="absolute right-0 z-30 mt-1 w-48 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                            <button
-                              type="button"
-                              onClick={() => void handleDownloadActiveImage('png')}
-                              className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-50"
-                            >
-                              <span className="font-medium">PNG で保存</span>
-                              <span className="font-code text-[10px] text-slate-400">.png</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleDownloadActiveImage('jpeg')}
-                              className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-50"
-                            >
-                              <span className="font-medium">JPEG で保存（白背景）</span>
-                              <span className="font-code text-[10px] text-slate-400">.jpg</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleDownloadActiveImage('original')}
-                              className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-50"
-                            >
-                              <span>元の形式のまま</span>
-                              <span className="font-code text-[10px] text-slate-400">WebP等</span>
-                            </button>
-                          </div>
-                        )}
+                        <AnchoredPopover
+                          open={showSaveFormatMenu}
+                          anchorRef={saveFormatMenuRef}
+                          onClose={() => setShowSaveFormatMenu(false)}
+                          align="right"
+                          widthPx={208}
+                          className="rounded-lg border border-slate-200 bg-white p-1 shadow-xl"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadActiveImage('png')}
+                            className="flex w-full items-center justify-between rounded px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
+                          >
+                            <span className="font-medium">PNG で保存</span>
+                            <span className="font-code text-[10px] text-slate-400">.png</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadActiveImage('jpeg')}
+                            className="flex w-full items-center justify-between rounded px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
+                          >
+                            <span className="font-medium">JPEG で保存（白背景）</span>
+                            <span className="font-code text-[10px] text-slate-400">.jpg</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadActiveImage('original')}
+                            className="flex w-full items-center justify-between rounded px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
+                          >
+                            <span>元の形式のまま</span>
+                            <span className="font-code text-[10px] text-slate-400">WebP等</span>
+                          </button>
+                        </AnchoredPopover>
                       </div>
                     </div>
                   </div>

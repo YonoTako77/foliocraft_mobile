@@ -59,6 +59,7 @@ import {
   type MangaNameBrushToolKey,
 } from '../utils/brushSizeUtils';
 import { BrushSizeInlineSlider } from './BrushSizeControl';
+import { AnchoredPopover } from './AnchoredPopover';
 
 export type MangaNameRightTab = 'layers' | 'script';
 export type BubbleDrawMode = 'hand' | 'template';
@@ -317,17 +318,6 @@ export const MangaNameRightSidebar: React.FC<MangaNameRightSidebarProps> = ({
   const addMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!showAddMenu) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (addMenuRef.current && !addMenuRef.current.contains(e.target as Node)) {
-        setShowAddMenu(false);
-      }
-    };
-    window.addEventListener('mousedown', handleOutside);
-    return () => window.removeEventListener('mousedown', handleOutside);
-  }, [showAddMenu]);
-
-  useEffect(() => {
     setConfirmClearLayer(false);
   }, [activeLayerId, activePageIndex]);
 
@@ -436,33 +426,38 @@ export const MangaNameRightSidebar: React.FC<MangaNameRightSidebarProps> = ({
                   <Plus className="h-3 w-3" />
                   <span>追加</span>
                 </button>
-                {showAddMenu && (
-                  <div className="absolute right-0 z-30 mt-1 w-40 rounded-lg border border-slate-200 bg-white p-1 shadow-xl">
-                    {(
-                      ['free', 'draft', 'tone', 'ink', 'bubble'] as MangaNameLayerKind[]
-                    ).map((kind) => {
-                      const meta = MANGA_LAYER_KIND_META[kind];
-                      return (
-                        <button
-                          key={kind}
-                          type="button"
-                          onClick={() => {
-                            onAddLayer(kind);
-                            setShowAddMenu(false);
-                          }}
-                          className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-[11px] text-slate-700 hover:bg-slate-100"
+                <AnchoredPopover
+                  open={showAddMenu}
+                  anchorRef={addMenuRef}
+                  onClose={() => setShowAddMenu(false)}
+                  align="right"
+                  widthPx={172}
+                  className="rounded-lg border border-slate-200 bg-white p-1 shadow-xl"
+                >
+                  {(
+                    ['free', 'draft', 'tone', 'ink', 'bubble'] as MangaNameLayerKind[]
+                  ).map((kind) => {
+                    const meta = MANGA_LAYER_KIND_META[kind];
+                    return (
+                      <button
+                        key={kind}
+                        type="button"
+                        onClick={() => {
+                          onAddLayer(kind);
+                          setShowAddMenu(false);
+                        }}
+                        className="flex w-full items-center justify-between rounded px-2 py-2 text-left text-[11px] text-slate-700 hover:bg-slate-100"
+                      >
+                        <span className="font-medium">{meta.label}</span>
+                        <span
+                          className={`rounded border px-1 py-0.2 text-[9px] font-medium ${meta.badgeClass}`}
                         >
-                          <span className="font-medium">{meta.label}</span>
-                          <span
-                            className={`rounded border px-1 py-0.2 text-[9px] font-medium ${meta.badgeClass}`}
-                          >
-                            {meta.shortLabel}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                          {meta.shortLabel}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </AnchoredPopover>
               </div>
 
               {/* Clear Active Layer */}

@@ -86,6 +86,7 @@ import {
   PanelImagePickerModal,
   RichScenePreview,
 } from './SceneImageComponents';
+import { AnchoredPopover } from './AnchoredPopover';
 
 export interface MangaScriptEditorHandle {
   jumpToLine: (line: number) => void;
@@ -200,18 +201,12 @@ export const MangaScriptEditorPane = forwardRef<
     const lastFocusedRef = useRef<FocusedFieldTarget | null>(null);
     const [panelImageError, setPanelImageError] = useState<string | null>(null);
     const [openPanelMenuKey, setOpenPanelMenuKey] = useState<string | null>(null);
+    const panelMenuAnchorRef = useRef<HTMLDivElement | null>(null);
     const [pickerPanelTarget, setPickerPanelTarget] = useState<{
       pageIndex: number;
       panelIndex: number;
       title: string;
     } | null>(null);
-
-    useEffect(() => {
-      if (!openPanelMenuKey) return;
-      const close = () => setOpenPanelMenuKey(null);
-      document.addEventListener('mousedown', close);
-      return () => document.removeEventListener('mousedown', close);
-    }, [openPanelMenuKey]);
 
     const isAdult = activeMode === 'adult';
     const binding: MangaBindingDirection = scene.mangaBinding ?? 'rtl';
@@ -1338,15 +1333,14 @@ export const MangaScriptEditorPane = forwardRef<
                                     const menuKey = `${pageIndex}-${panelIndex}`;
                                     const isMenuOpen = openPanelMenuKey === menuKey;
                                     return (
-                                      <div
-                                        className="relative"
-                                        onMouseDown={(e) => e.stopPropagation()}
-                                      >
+                                      <div className="relative">
                                         <button
                                           type="button"
-                                          onClick={() =>
-                                            setOpenPanelMenuKey(isMenuOpen ? null : menuKey)
-                                          }
+                                          onClick={(e) => {
+                                            panelMenuAnchorRef.current =
+                                              e.currentTarget.parentElement as HTMLDivElement;
+                                            setOpenPanelMenuKey(isMenuOpen ? null : menuKey);
+                                          }}
                                           title="このコマに構図ラフ・キャラ／世界観の参考画像を添付"
                                           className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-medium transition-colors ${
                                             isMenuOpen
@@ -1359,41 +1353,46 @@ export const MangaScriptEditorPane = forwardRef<
                                           <ChevronDown className="h-2.5 w-2.5 text-slate-400" />
                                         </button>
 
-                                        {isMenuOpen && (
-                                          <div className="absolute right-0 mt-1 w-52 rounded-lg border border-slate-200 bg-white p-1 shadow-lg z-30 space-y-0.5">
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                setOpenPanelMenuKey(null);
-                                                setPickerPanelTarget({
-                                                  pageIndex,
-                                                  panelIndex,
-                                                  title: `P${pageNum} コマ${panelIndex + 1}`,
-                                                });
-                                              }}
-                                              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] font-medium text-slate-800 hover:bg-slate-100"
-                                            >
-                                              <Users className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-                                              <span>キャラ・世界観・シーンから選ぶ</span>
-                                            </button>
-                                            <button
-                                              type="button"
-                                              disabled={(scene.images?.length ?? 0) >= MAX_SCENE_IMAGES}
-                                              onClick={() => {
-                                                setOpenPanelMenuKey(null);
-                                                pendingPanelTargetRef.current = {
-                                                  pageIndex,
-                                                  panelIndex,
-                                                };
-                                                panelImageInputRef.current?.click();
-                                              }}
-                                              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-                                            >
-                                              <ImagePlus className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-                                              <span>PCから画像を追加して添付</span>
-                                            </button>
-                                          </div>
-                                        )}
+                                        <AnchoredPopover
+                                          open={isMenuOpen}
+                                          anchorRef={panelMenuAnchorRef}
+                                          onClose={() => setOpenPanelMenuKey(null)}
+                                          align="right"
+                                          widthPx={220}
+                                          className="rounded-lg border border-slate-200 bg-white p-1 shadow-lg space-y-0.5"
+                                        >
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenPanelMenuKey(null);
+                                              setPickerPanelTarget({
+                                                pageIndex,
+                                                panelIndex,
+                                                title: `P${pageNum} コマ${panelIndex + 1}`,
+                                              });
+                                            }}
+                                            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] font-medium text-slate-800 hover:bg-slate-100"
+                                          >
+                                            <Users className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                                            <span>キャラ・世界観・シーンから選ぶ</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={(scene.images?.length ?? 0) >= MAX_SCENE_IMAGES}
+                                            onClick={() => {
+                                              setOpenPanelMenuKey(null);
+                                              pendingPanelTargetRef.current = {
+                                                pageIndex,
+                                                panelIndex,
+                                              };
+                                              panelImageInputRef.current?.click();
+                                            }}
+                                            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                                          >
+                                            <ImagePlus className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                                            <span>PCから画像を追加して添付</span>
+                                          </button>
+                                        </AnchoredPopover>
                                       </div>
                                     );
                                   })()}

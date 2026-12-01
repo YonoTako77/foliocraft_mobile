@@ -50,6 +50,7 @@ import {
 import type { ImageExportModalPreset } from './ImageAssetExportModal';
 import { TagEditorBar } from './TagEditorBar';
 import type { TagCloudItem } from '../utils/tagCloudUtils';
+import { AnchoredPopover } from './AnchoredPopover';
 
 type IdeaViewMode = 'edit' | 'split' | 'preview';
 
@@ -199,22 +200,6 @@ export const IdeaEditorPane: React.FC<IdeaEditorPaneProps> = ({
     setShowPromoteMenu(false);
     setSelectionRange({ start: 0, end: 0 });
   }, [idea.id]);
-
-  // Close menus on outside click
-  useEffect(() => {
-    if (!showTemplateMenu && !showPromoteMenu) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (showTemplateMenu && templateMenuRef.current && !templateMenuRef.current.contains(target)) {
-        setShowTemplateMenu(false);
-      }
-      if (showPromoteMenu && promoteMenuRef.current && !promoteMenuRef.current.contains(target)) {
-        setShowPromoteMenu(false);
-      }
-    };
-    window.addEventListener('mousedown', handleClickOutside);
-    return () => window.removeEventListener('mousedown', handleClickOutside);
-  }, [showTemplateMenu, showPromoteMenu]);
 
   const touchUpdate = (patch: Partial<IdeaNoteData>) => {
     onChange({
@@ -744,8 +729,14 @@ export const IdeaEditorPane: React.FC<IdeaEditorPaneProps> = ({
                 <ChevronDown className="h-3 w-3 text-slate-400" />
               </button>
 
-              {showTemplateMenu && (
-                <div className="absolute right-0 z-30 mt-1 max-h-[70vh] w-72 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1.5 shadow-lg">
+              <AnchoredPopover
+                open={showTemplateMenu}
+                anchorRef={templateMenuRef}
+                onClose={() => setShowTemplateMenu(false)}
+                align="right"
+                widthPx={288}
+                className="rounded-lg border border-slate-200 bg-white p-1.5 shadow-xl"
+              >
                   <div className="px-2 py-1 text-[10px] font-semibold text-slate-400">
                     カーソル位置に骨子を挿入（任意）
                   </div>
@@ -780,8 +771,7 @@ export const IdeaEditorPane: React.FC<IdeaEditorPaneProps> = ({
                       ))}
                     </div>
                   ))}
-                </div>
-              )}
+              </AnchoredPopover>
             </div>
 
             {/* Option 1: Promote to Main Content Dropdown */}
@@ -803,8 +793,14 @@ export const IdeaEditorPane: React.FC<IdeaEditorPaneProps> = ({
                 <ChevronDown className="h-3 w-3 opacity-80" />
               </button>
 
-              {showPromoteMenu && (
-                <div className="absolute right-0 z-30 mt-1 w-64 rounded-lg border border-slate-200 bg-white p-1.5 shadow-lg">
+              <AnchoredPopover
+                open={showPromoteMenu}
+                anchorRef={promoteMenuRef}
+                onClose={() => setShowPromoteMenu(false)}
+                align="right"
+                widthPx={268}
+                className="rounded-lg border border-slate-200 bg-white p-1.5 shadow-xl"
+              >
                   <div className="border-b border-slate-100 px-2.5 py-1.5 text-[10px] text-slate-500">
                     {selectedText ? (
                       <span className="font-medium text-amber-700">
@@ -930,8 +926,7 @@ export const IdeaEditorPane: React.FC<IdeaEditorPaneProps> = ({
                       </div>
                     </div>
                   )}
-                </div>
-              )}
+              </AnchoredPopover>
             </div>
 
             {/* View mode switcher */}

@@ -45,6 +45,7 @@ import {
   type TagMatchMode,
 } from '../utils/tagCloudUtils';
 import { TagCloud } from './TagCloud';
+import { AnchoredPopover } from './AnchoredPopover';
 
 type BoardViewMode = 'grid' | 'table';
 
@@ -103,17 +104,6 @@ export const IllustrationGalleryBoard: React.FC<IllustrationGalleryBoardProps> =
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [isExportingSheet, setIsExportingSheet] = useState(false);
-
-  useEffect(() => {
-    if (!showExportMenu) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
-        setShowExportMenu(false);
-      }
-    };
-    window.addEventListener('mousedown', handleOutside);
-    return () => window.removeEventListener('mousedown', handleOutside);
-  }, [showExportMenu]);
 
   const visibleItems = useMemo(
     () => illustrations.filter((item) => isIllustrationVisibleInMode(item, activeMode)),
@@ -341,8 +331,14 @@ export const IllustrationGalleryBoard: React.FC<IllustrationGalleryBoardProps> =
                 <span>{isExportingSheet ? 'シート生成中...' : '書き出し'}</span>
                 <ChevronDown className="h-3 w-3 text-slate-400" />
               </button>
-              {showExportMenu && (
-                <div className="absolute right-0 z-30 mt-1 w-60 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+              <AnchoredPopover
+                open={showExportMenu}
+                anchorRef={exportMenuRef}
+                onClose={() => setShowExportMenu(false)}
+                align="right"
+                widthPx={252}
+                className="rounded-lg border border-slate-200 bg-white p-1 shadow-xl"
+              >
                   {onOpenImageExport && (
                     <>
                       <div className="px-2.5 py-1 text-[10px] font-semibold text-slate-400">
@@ -404,8 +400,7 @@ export const IllustrationGalleryBoard: React.FC<IllustrationGalleryBoardProps> =
                     <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
                     <span>進行表スプレッドシート CSV</span>
                   </button>
-                </div>
-              )}
+              </AnchoredPopover>
             </div>
 
             <button

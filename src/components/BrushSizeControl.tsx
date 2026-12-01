@@ -9,6 +9,7 @@ import {
   sliderPositionToBrushPx,
   type BrushToolKey,
 } from '../utils/brushSizeUtils';
+import { AnchoredPopover } from './AnchoredPopover';
 
 interface BrushSizeControlProps {
   toolKey: BrushToolKey;
@@ -48,24 +49,6 @@ export const BrushSizeControl: React.FC<BrushSizeControlProps> = ({
       setDraftText(String(sizePx));
     }
   }, [sizePx, isEditingInput]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handlePointerDownOutside = (e: PointerEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('pointerdown', handlePointerDownOutside);
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDownOutside);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [open]);
 
   const commitDraftText = () => {
     setIsEditingInput(false);
@@ -197,8 +180,14 @@ export const BrushSizeControl: React.FC<BrushSizeControlProps> = ({
       </div>
 
       {/* Expanded Hybrid Popover: Visual Preview + Non-linear Slider + Tool Presets */}
-      {open && !disabled && (
-        <div className="absolute left-0 top-full z-40 mt-1.5 w-64 rounded-lg border border-slate-200 bg-white p-3 shadow-xl">
+      <AnchoredPopover
+        open={open && !disabled}
+        anchorRef={containerRef}
+        onClose={() => setOpen(false)}
+        align="left"
+        widthPx={264}
+        className="rounded-lg border border-slate-200 bg-white p-3 shadow-xl"
+      >
           <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
             <span className="text-[11px] font-semibold text-slate-800 whitespace-nowrap">
               {toolLabel}のサイズ
@@ -289,8 +278,7 @@ export const BrushSizeControl: React.FC<BrushSizeControlProps> = ({
             <span>ショートカット</span>
             <span className="font-code text-slate-500">[ 細く / ] 太く</span>
           </div>
-        </div>
-      )}
+      </AnchoredPopover>
     </div>
   );
 };

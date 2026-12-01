@@ -6,6 +6,7 @@ import {
   normalizeTagString,
   type TagCloudItem,
 } from '../utils/tagCloudUtils';
+import { AnchoredPopover } from './AnchoredPopover';
 
 interface TagEditorBarProps {
   tags: string[] | undefined;
@@ -32,6 +33,7 @@ export const TagEditorBar: React.FC<TagEditorBarProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [highlightedIdx, setHighlightedIdx] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
+  const inputWrapRef = useRef<HTMLDivElement>(null);
 
   const normalizedTags = useMemo(() => normalizeTagList(tags), [tags]);
 
@@ -43,17 +45,6 @@ export const TagEditorBar: React.FC<TagEditorBarProps> = ({
   useEffect(() => {
     setHighlightedIdx(0);
   }, [draft, filteredSuggestions.length]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
-  }, [isOpen]);
 
   const commitTag = (raw: string) => {
     const pieces = raw
@@ -118,7 +109,7 @@ export const TagEditorBar: React.FC<TagEditorBarProps> = ({
       ))}
 
       {/* Option 3: Tag input with existing-tag auto-suggestion popover */}
-      <div className="relative inline-flex items-center gap-1">
+      <div ref={inputWrapRef} className="relative inline-flex items-center gap-1">
         <input
           type="text"
           value={draft}
@@ -167,12 +158,15 @@ export const TagEditorBar: React.FC<TagEditorBarProps> = ({
           </button>
         )}
 
-        {isOpen && filteredSuggestions.length > 0 && (
-          <div
-            role="listbox"
-            aria-label="既存タグの候補"
-            className="absolute top-full left-0 z-30 mt-1 w-48 max-w-[calc(100vw-2rem)] rounded-md border border-slate-200 bg-white py-1 shadow-lg"
-          >
+        <AnchoredPopover
+          open={isOpen && filteredSuggestions.length > 0}
+          anchorRef={inputWrapRef}
+          onClose={() => setIsOpen(false)}
+          align="left"
+          widthPx={208}
+          className="rounded-md border border-slate-200 bg-white py-1 shadow-lg"
+        >
+          <div role="listbox" aria-label="既存タグの候補">
             <div className="px-2 py-0.5 text-[10px] font-medium text-slate-400">
               使用中のタグ候補
             </div>
@@ -183,12 +177,12 @@ export const TagEditorBar: React.FC<TagEditorBarProps> = ({
                   type="button"
                   role="option"
                   aria-selected={idx === highlightedIdx}
-                  onMouseDown={(e) => {
+                  onPointerDown={(e) => {
                     e.preventDefault();
                     commitTag(item.tag);
                   }}
                   onMouseEnter={() => setHighlightedIdx(idx)}
-                  className={`flex w-full items-center justify-between gap-2 px-2 py-1 text-left text-[11px] transition-colors ${
+                  className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors ${
                     idx === highlightedIdx
                       ? 'bg-slate-100 font-medium text-slate-900'
                       : 'text-slate-700 hover:bg-slate-50'
@@ -202,7 +196,7 @@ export const TagEditorBar: React.FC<TagEditorBarProps> = ({
               ))}
             </div>
           </div>
-        )}
+        </AnchoredPopover>
       </div>
 
       {rightSlot}

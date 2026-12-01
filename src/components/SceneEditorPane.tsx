@@ -67,6 +67,7 @@ import {
 } from './SceneImageComponents';
 import type { TagCloudItem } from '../utils/tagCloudUtils';
 import { TagEditorBar } from './TagEditorBar';
+import { AnchoredPopover } from './AnchoredPopover';
 
 export interface SceneEditorHandle {
   jumpToLine: (line: number) => void;
@@ -203,27 +204,6 @@ export const SceneEditorPane = forwardRef<SceneEditorHandle, SceneEditorPaneProp
       setIsDraggingImage(false);
       setShowImageInsertMenu(false);
     }, [scene.sceneId]);
-
-    useEffect(() => {
-      if (!showImageInsertMenu) return;
-      const handleOutside = (e: MouseEvent) => {
-        if (
-          imageInsertMenuRef.current &&
-          !imageInsertMenuRef.current.contains(e.target as Node)
-        ) {
-          setShowImageInsertMenu(false);
-        }
-      };
-      const handleEsc = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') setShowImageInsertMenu(false);
-      };
-      document.addEventListener('mousedown', handleOutside);
-      window.addEventListener('keydown', handleEsc);
-      return () => {
-        document.removeEventListener('mousedown', handleOutside);
-        window.removeEventListener('keydown', handleEsc);
-      };
-    }, [showImageInsertMenu]);
 
     // Participating characters ordered first, then others
     const orderedCharacters = useMemo(() => {
@@ -586,18 +566,6 @@ export const SceneEditorPane = forwardRef<SceneEditorHandle, SceneEditorPaneProp
       setShowCharDropdown(false);
     }, [scene.sceneId]);
 
-    // Close character dropdown on outside click
-    useEffect(() => {
-      if (!showCharDropdown) return;
-      const handleClickOutside = (e: MouseEvent) => {
-        if (charDropdownRef.current && !charDropdownRef.current.contains(e.target as Node)) {
-          setShowCharDropdown(false);
-        }
-      };
-      document.addEventListener('mousedown', handleClickOutside);
-      return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [showCharDropdown]);
-
     return (
       <div className="flex h-full min-w-0 flex-1 flex-col bg-white">
         {/* Scene Toolbar (2-Row @container-responsive layout with wrap protection) */}
@@ -730,35 +698,40 @@ export const SceneEditorPane = forwardRef<SceneEditorHandle, SceneEditorPaneProp
                   <Users className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                   <span>登場 ({scene.characters.length})</span>
                 </button>
-                {showCharDropdown && (
-                  <div className="absolute left-0 mt-1 w-52 max-w-[calc(100vw-2rem)] rounded-md border border-slate-200 bg-white p-2 shadow-lg z-30">
-                    <div className="mb-1.5 text-[11px] font-medium text-slate-500">
-                      このシーンの登場キャラクター
-                    </div>
-                    <div className="max-h-56 space-y-1 overflow-y-auto">
-                      {characters.map((c) => (
-                        <label
-                          key={c.id}
-                          className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs text-slate-700 hover:bg-slate-50"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={scene.characters.includes(c.id)}
-                            onChange={() => toggleCharacterInScene(c.id)}
-                          />
-                          <span className="truncate">{c.common.name}</span>
-                        </label>
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowCharDropdown(false)}
-                      className="mt-2 w-full rounded bg-slate-100 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-200"
-                    >
-                      閉じる
-                    </button>
+                <AnchoredPopover
+                  open={showCharDropdown}
+                  anchorRef={charDropdownRef}
+                  onClose={() => setShowCharDropdown(false)}
+                  align="left"
+                  widthPx={220}
+                  className="rounded-md border border-slate-200 bg-white p-2 shadow-lg"
+                >
+                  <div className="mb-1.5 text-[11px] font-medium text-slate-500">
+                    このシーンの登場キャラクター
                   </div>
-                )}
+                  <div className="max-h-56 space-y-1 overflow-y-auto">
+                    {characters.map((c) => (
+                      <label
+                        key={c.id}
+                        className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={scene.characters.includes(c.id)}
+                          onChange={() => toggleCharacterInScene(c.id)}
+                        />
+                        <span className="truncate">{c.common.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowCharDropdown(false)}
+                    className="mt-2 w-full rounded bg-slate-100 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-200"
+                  >
+                    閉じる
+                  </button>
+                </AnchoredPopover>
               </div>
             </div>
 
@@ -798,74 +771,79 @@ export const SceneEditorPane = forwardRef<SceneEditorHandle, SceneEditorPaneProp
                   <ChevronDown className="h-3 w-3 shrink-0 text-slate-400" />
                 </button>
 
-                {showImageInsertMenu && (
-                  <div className="absolute left-0 sm:left-auto sm:right-0 mt-1 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 bg-white p-1.5 shadow-lg z-30 space-y-0.5">
-                    <button
-                      type="button"
-                      disabled={sceneImages.length >= MAX_SCENE_IMAGES}
-                      onClick={() => {
-                        setShowImageInsertMenu(false);
-                        quickImageInputRef.current?.click();
-                      }}
-                      className="flex w-full items-start gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-slate-50 disabled:opacity-45"
-                    >
-                      <ImagePlus className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-medium text-slate-800">
-                          PCから画像を追加して挿入
-                        </div>
-                        <div className="text-[10px] text-slate-400">
-                          ファイル選択（残り {Math.max(0, MAX_SCENE_IMAGES - sceneImages.length)}/{MAX_SCENE_IMAGES}枚）
-                        </div>
+                <AnchoredPopover
+                  open={showImageInsertMenu}
+                  anchorRef={imageInsertMenuRef}
+                  onClose={() => setShowImageInsertMenu(false)}
+                  align="left"
+                  widthPx={268}
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 shadow-xl space-y-0.5"
+                >
+                  <button
+                    type="button"
+                    disabled={sceneImages.length >= MAX_SCENE_IMAGES}
+                    onClick={() => {
+                      setShowImageInsertMenu(false);
+                      quickImageInputRef.current?.click();
+                    }}
+                    className="flex w-full items-start gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-slate-50 disabled:opacity-45"
+                  >
+                    <ImagePlus className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-medium text-slate-800">
+                        端末から画像を追加して挿入
                       </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowImageInsertMenu(false);
-                        setImageTrayTab('library');
-                        setShowImageTray(true);
-                      }}
-                      className="flex w-full items-start gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-slate-50"
-                    >
-                      <Users className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-medium text-slate-800">
-                            キャラ・世界観から引用挿入
-                          </span>
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-code text-[10px] text-slate-600 tabular-nums">
-                            {availableLibraryImageCount}枚
-                          </span>
-                        </div>
-                        <div className="text-[10px] text-slate-400">
-                          登録済みの設定画像を容量増加なしで挿入
-                        </div>
+                      <div className="text-[10px] text-slate-400">
+                        ファイル選択（残り {Math.max(0, MAX_SCENE_IMAGES - sceneImages.length)}/{MAX_SCENE_IMAGES}枚）
                       </div>
-                    </button>
+                    </div>
+                  </button>
 
-                    <div className="my-1 border-t border-slate-100" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowImageInsertMenu(false);
+                      setImageTrayTab('library');
+                      setShowImageTray(true);
+                    }}
+                    className="flex w-full items-start gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-slate-50"
+                  >
+                    <Users className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-medium text-slate-800">
+                          キャラ・世界観から引用挿入
+                        </span>
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-code text-[10px] text-slate-600 tabular-nums">
+                          {availableLibraryImageCount}枚
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        登録済みの設定画像を容量増加なしで挿入
+                      </div>
+                    </div>
+                  </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowImageInsertMenu(false);
-                        setImageTrayTab('scene');
-                        setShowImageTray(true);
-                      }}
-                      className="flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-50"
-                    >
-                      <span className="flex items-center gap-2">
-                        <ImageIcon className="h-3.5 w-3.5 text-slate-400" />
-                        <span>このシーンの画像を管理</span>
-                      </span>
-                      <span className="font-code text-[10px] text-slate-400 tabular-nums">
-                        {sceneImages.length}/{MAX_SCENE_IMAGES}
-                      </span>
-                    </button>
-                  </div>
-                )}
+                  <div className="my-1 border-t border-slate-100" />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowImageInsertMenu(false);
+                      setImageTrayTab('scene');
+                      setShowImageTray(true);
+                    }}
+                    className="flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-xs text-slate-700 hover:bg-slate-50"
+                  >
+                    <span className="flex items-center gap-2">
+                      <ImageIcon className="h-3.5 w-3.5 text-slate-400" />
+                      <span>このシーンの画像を管理</span>
+                    </span>
+                    <span className="font-code text-[10px] text-slate-400 tabular-nums">
+                      {sceneImages.length}/{MAX_SCENE_IMAGES}
+                    </span>
+                  </button>
+                </AnchoredPopover>
               </div>
 
               <button

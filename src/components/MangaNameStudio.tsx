@@ -146,6 +146,7 @@ import {
   type MangaNameToolSizeMap,
 } from '../utils/brushSizeUtils';
 import { BrushSizeControl, CanvasBrushCursorOverlay } from './BrushSizeControl';
+import { AnchoredPopover } from './AnchoredPopover';
 
 export interface MangaNameRegisterPagePayload {
   pageIndex: number;
@@ -800,38 +801,7 @@ export const MangaNameStudio: React.FC<MangaNameStudioProps> = ({
     }
   }, [activePageIndex, pages.length]);
 
-  // Close menus on outside click
-  useEffect(() => {
-    if (
-      !showRegisterMenu &&
-      !showExportMenu &&
-      !showUnderlayPicker &&
-      !showDrawZoomMenu &&
-      !showSpreadZoomMenu
-    ) {
-      return;
-    }
-    const handleOutside = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (showRegisterMenu && registerMenuRef.current && !registerMenuRef.current.contains(target)) {
-        setShowRegisterMenu(false);
-      }
-      if (showExportMenu && exportMenuRef.current && !exportMenuRef.current.contains(target)) {
-        setShowExportMenu(false);
-      }
-      if (showUnderlayPicker && underlayMenuRef.current && !underlayMenuRef.current.contains(target)) {
-        setShowUnderlayPicker(false);
-      }
-      if (showDrawZoomMenu && drawZoomMenuRef.current && !drawZoomMenuRef.current.contains(target)) {
-        setShowDrawZoomMenu(false);
-      }
-      if (showSpreadZoomMenu && spreadZoomMenuRef.current && !spreadZoomMenuRef.current.contains(target)) {
-        setShowSpreadZoomMenu(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
-  }, [showRegisterMenu, showExportMenu, showUnderlayPicker, showDrawZoomMenu, showSpreadZoomMenu]);
+  // Popover menus (register, export, underlay, draw/spread zoom) handle outside dismiss via AnchoredPopover.
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -2794,58 +2764,63 @@ export const MangaNameStudio: React.FC<MangaNameStudioProps> = ({
               <span>原稿管理へ登録</span>
               <ChevronDown className="h-3 w-3 opacity-70" />
             </button>
-            {showRegisterMenu && (
-              <div className="absolute right-0 z-30 mt-1 w-68 rounded-lg border border-slate-200 bg-white p-2 shadow-lg space-y-1.5">
-                <div className="px-1.5 text-[10px] font-semibold text-slate-500">
-                  illustrations/ へ清書・進行管理用として登録
-                </div>
-                <label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[11px] text-slate-700 hover:bg-slate-50">
-                  <input
-                    type="checkbox"
-                    checked={bakeBubblesOnOutput}
-                    onChange={(e) => setBakeBubblesOnOutput(e.target.checked)}
-                  />
-                  <span>フキダシ（セリフ）を画像に合成する</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[11px] text-slate-700 hover:bg-slate-50">
-                  <input
-                    type="checkbox"
-                    checked={bakeGuideOnOutput}
-                    onChange={(e) => setBakeGuideOnOutput(e.target.checked)}
-                  />
-                  <span>コマ割りガイドを含める</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[11px] text-slate-700 hover:bg-slate-50">
-                  <input
-                    type="checkbox"
-                    checked={excludeDraftOnOutput}
-                    onChange={(e) => setExcludeDraftOnOutput(e.target.checked)}
-                  />
-                  <span>下書きレイヤーを除外する</span>
-                </label>
-                <div className="border-t border-slate-100 pt-1.5 space-y-1">
-                  <button
-                    type="button"
-                    onClick={() => void handleRegisterCurrentPage()}
-                    className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-slate-800 hover:bg-slate-100"
-                  >
-                    <span>
-                      P{currentPageNumber} を{linkedIllustration ? '上書き更新' : '新規登録'}
-                    </span>
-                    <span className="font-code text-[10px] text-slate-400">1P</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={drawnPageCount === 0}
-                    onClick={() => void handleRegisterAllDrawnPages()}
-                    className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-45"
-                  >
-                    <span>作画済みの全ページを一括登録</span>
-                    <span className="font-code text-[10px] text-slate-400">{drawnPageCount}P</span>
-                  </button>
-                </div>
+            <AnchoredPopover
+              open={showRegisterMenu}
+              anchorRef={registerMenuRef}
+              onClose={() => setShowRegisterMenu(false)}
+              align="right"
+              widthPx={276}
+              className="rounded-lg border border-slate-200 bg-white p-2 shadow-lg space-y-1.5"
+            >
+              <div className="px-1.5 text-[10px] font-semibold text-slate-500">
+                illustrations/ へ清書・進行管理用として登録
               </div>
-            )}
+              <label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[11px] text-slate-700 hover:bg-slate-50">
+                <input
+                  type="checkbox"
+                  checked={bakeBubblesOnOutput}
+                  onChange={(e) => setBakeBubblesOnOutput(e.target.checked)}
+                />
+                <span>フキダシ（セリフ）を画像に合成する</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[11px] text-slate-700 hover:bg-slate-50">
+                <input
+                  type="checkbox"
+                  checked={bakeGuideOnOutput}
+                  onChange={(e) => setBakeGuideOnOutput(e.target.checked)}
+                />
+                <span>コマ割りガイドを含める</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[11px] text-slate-700 hover:bg-slate-50">
+                <input
+                  type="checkbox"
+                  checked={excludeDraftOnOutput}
+                  onChange={(e) => setExcludeDraftOnOutput(e.target.checked)}
+                />
+                <span>下書きレイヤーを除外する</span>
+              </label>
+              <div className="border-t border-slate-100 pt-1.5 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => void handleRegisterCurrentPage()}
+                  className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-slate-800 hover:bg-slate-100"
+                >
+                  <span>
+                    P{currentPageNumber} を{linkedIllustration ? '上書き更新' : '新規登録'}
+                  </span>
+                  <span className="font-code text-[10px] text-slate-400">1P</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={drawnPageCount === 0}
+                  onClick={() => void handleRegisterAllDrawnPages()}
+                  className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-45"
+                >
+                  <span>作画済みの全ページを一括登録</span>
+                  <span className="font-code text-[10px] text-slate-400">{drawnPageCount}P</span>
+                </button>
+              </div>
+            </AnchoredPopover>
           </div>
 
           {/* Option 5: Export / Print Dropdown */}
@@ -2863,63 +2838,68 @@ export const MangaNameStudio: React.FC<MangaNameStudioProps> = ({
               <span>ネーム書き出し</span>
               <ChevronDown className="h-3 w-3 opacity-70" />
             </button>
-            {showExportMenu && (
-              <div className="absolute right-0 z-30 mt-1 w-64 rounded-lg border border-slate-200 bg-white p-2 shadow-lg space-y-1">
-                <label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[11px] text-slate-700 hover:bg-slate-50">
-                  <input
-                    type="checkbox"
-                    checked={bakeBubblesOnOutput}
-                    onChange={(e) => setBakeBubblesOnOutput(e.target.checked)}
-                  />
-                  <span>フキダシを含めて書き出す</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[11px] text-slate-700 hover:bg-slate-50">
-                  <input
-                    type="checkbox"
-                    checked={bakeGuideOnOutput}
-                    onChange={(e) => setBakeGuideOnOutput(e.target.checked)}
-                  />
-                  <span>コマ割りガイドを含める</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[11px] text-slate-700 hover:bg-slate-50">
-                  <input
-                    type="checkbox"
-                    checked={excludeDraftOnOutput}
-                    onChange={(e) => setExcludeDraftOnOutput(e.target.checked)}
-                  />
-                  <span>下書きレイヤーを除外する</span>
-                </label>
-                <div className="border-t border-slate-100 pt-1 space-y-0.5">
-                  <button
-                    type="button"
-                    onClick={() => void handleDownloadCurrentPng()}
-                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-slate-800 hover:bg-slate-100"
-                  >
-                    <FileImage className="h-3.5 w-3.5 text-slate-500" />
-                    <span>P{currentPageNumber} をPNG保存</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDownloadContactSheet()}
-                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-slate-800 hover:bg-slate-100"
-                  >
-                    <Grid className="h-3.5 w-3.5 text-slate-500" />
-                    <span>見開き一覧シート（PNG）を保存</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowExportMenu(false);
-                      setPrintSheetOpen(true);
-                    }}
-                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-slate-800 hover:bg-slate-100"
-                  >
-                    <Printer className="h-3.5 w-3.5 text-slate-500" />
-                    <span>印刷・PDF用ネームシートを開く</span>
-                  </button>
-                </div>
+            <AnchoredPopover
+              open={showExportMenu}
+              anchorRef={exportMenuRef}
+              onClose={() => setShowExportMenu(false)}
+              align="right"
+              widthPx={264}
+              className="rounded-lg border border-slate-200 bg-white p-2 shadow-lg space-y-1"
+            >
+              <label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[11px] text-slate-700 hover:bg-slate-50">
+                <input
+                  type="checkbox"
+                  checked={bakeBubblesOnOutput}
+                  onChange={(e) => setBakeBubblesOnOutput(e.target.checked)}
+                />
+                <span>フキダシを含めて書き出す</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[11px] text-slate-700 hover:bg-slate-50">
+                <input
+                  type="checkbox"
+                  checked={bakeGuideOnOutput}
+                  onChange={(e) => setBakeGuideOnOutput(e.target.checked)}
+                />
+                <span>コマ割りガイドを含める</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-[11px] text-slate-700 hover:bg-slate-50">
+                <input
+                  type="checkbox"
+                  checked={excludeDraftOnOutput}
+                  onChange={(e) => setExcludeDraftOnOutput(e.target.checked)}
+                />
+                <span>下書きレイヤーを除外する</span>
+              </label>
+              <div className="border-t border-slate-100 pt-1 space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadCurrentPng()}
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-slate-800 hover:bg-slate-100"
+                >
+                  <FileImage className="h-3.5 w-3.5 text-slate-500" />
+                  <span>P{currentPageNumber} をPNG保存</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadContactSheet()}
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-slate-800 hover:bg-slate-100"
+                >
+                  <Grid className="h-3.5 w-3.5 text-slate-500" />
+                  <span>見開き一覧シート（PNG）を保存</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowExportMenu(false);
+                    setPrintSheetOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-slate-800 hover:bg-slate-100"
+                >
+                  <Printer className="h-3.5 w-3.5 text-slate-500" />
+                  <span>印刷・PDF用ネームシートを開く</span>
+                </button>
               </div>
-            )}
+            </AnchoredPopover>
           </div>
           {/* Tablet/Mobile Wide Canvas Fullscreen Toggle */}
           <button
@@ -3293,88 +3273,93 @@ export const MangaNameStudio: React.FC<MangaNameStudioProps> = ({
                     <span>下敷き</span>
                   </button>
 
-                  {showUnderlayPicker && (
-                    <div className="absolute right-0 z-30 mt-1 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 bg-white p-2.5 shadow-xl">
-                      <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
-                        <span className="text-xs font-semibold text-slate-800">
-                          下敷き（トレス参照画像）を選択
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setShowUnderlayPicker(false)}
-                          className="rounded p-0.5 text-slate-400 hover:text-slate-700"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-
-                      <div className="mt-2 flex items-center gap-1 text-[10px]">
-                        {(
-                          [
-                            { id: 'all', label: 'すべて' },
-                            { id: 'idea', label: 'ideas/' },
-                            { id: 'illustration', label: 'イラスト管理' },
-                            { id: 'character', label: 'キャラ' },
-                          ] as const
-                        ).map((tab) => (
-                          <button
-                            key={tab.id}
-                            type="button"
-                            onClick={() => setUnderlayGroupFilter(tab.id)}
-                            className={`rounded px-2 py-0.5 font-medium ${
-                              underlayGroupFilter === tab.id
-                                ? 'bg-slate-800 text-white'
-                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                            }`}
-                          >
-                            {tab.label}
-                          </button>
-                        ))}
-                      </div>
-
-                      <div className="mt-2 max-h-60 overflow-y-auto">
-                        {filteredUnderlayItems.length === 0 ? (
-                          <div className="py-6 text-center text-[11px] text-slate-400">
-                            参照できる画像がありません。ideas/（イラスト案）やイラスト管理に画像を追加すると下敷きに使えます。
-                          </div>
-                        ) : (
-                          <div className="grid grid-cols-2 gap-2">
-                            {filteredUnderlayItems.map((item) => (
-                              <button
-                                key={item.id}
-                                type="button"
-                                onClick={() => {
-                                  setUnderlay(item);
-                                  setShowUnderlayPicker(false);
-                                }}
-                                className={`overflow-hidden rounded-md border text-left transition-colors ${
-                                  underlay?.id === item.id
-                                    ? 'border-violet-500 ring-1 ring-violet-300'
-                                    : 'border-slate-200 hover:border-slate-400'
-                                }`}
-                              >
-                                <div className="aspect-[4/3] w-full bg-slate-50">
-                                  <img
-                                    src={item.dataUrl}
-                                    alt={item.label}
-                                    className="h-full w-full object-contain"
-                                  />
-                                </div>
-                                <div className="p-1.5">
-                                  <div className="truncate text-[10px] font-semibold text-slate-800">
-                                    {item.sourceTitle}
-                                  </div>
-                                  <div className="truncate text-[9px] text-slate-400">
-                                    {item.label}
-                                  </div>
-                                </div>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
+                  <AnchoredPopover
+                    open={showUnderlayPicker}
+                    anchorRef={underlayMenuRef}
+                    onClose={() => setShowUnderlayPicker(false)}
+                    align="right"
+                    widthPx={320}
+                    className="rounded-lg border border-slate-200 bg-white p-2.5 shadow-xl"
+                  >
+                    <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                      <span className="text-xs font-semibold text-slate-800">
+                        下敷き（トレス参照画像）を選択
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowUnderlayPicker(false)}
+                        className="rounded p-0.5 text-slate-400 hover:text-slate-700"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
                     </div>
-                  )}
+
+                    <div className="mt-2 flex items-center gap-1 text-[10px]">
+                      {(
+                        [
+                          { id: 'all', label: 'すべて' },
+                          { id: 'idea', label: 'ideas/' },
+                          { id: 'illustration', label: 'イラスト管理' },
+                          { id: 'character', label: 'キャラ' },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setUnderlayGroupFilter(tab.id)}
+                          className={`rounded px-2 py-0.5 font-medium ${
+                            underlayGroupFilter === tab.id
+                              ? 'bg-slate-800 text-white'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="mt-2 max-h-60 overflow-y-auto">
+                      {filteredUnderlayItems.length === 0 ? (
+                        <div className="py-6 text-center text-[11px] text-slate-400">
+                          参照できる画像がありません。ideas/（イラスト案）やイラスト管理に画像を追加すると下敷きに使えます。
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-2">
+                          {filteredUnderlayItems.map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => {
+                                setUnderlay(item);
+                                setShowUnderlayPicker(false);
+                              }}
+                              className={`overflow-hidden rounded-md border text-left transition-colors ${
+                                underlay?.id === item.id
+                                  ? 'border-violet-500 ring-1 ring-violet-300'
+                                  : 'border-slate-200 hover:border-slate-400'
+                              }`}
+                            >
+                              <div className="aspect-[4/3] w-full bg-slate-50">
+                                <img
+                                  src={item.dataUrl}
+                                  alt={item.label}
+                                  className="h-full w-full object-contain"
+                                />
+                              </div>
+                              <div className="p-1.5">
+                                <div className="truncate text-[10px] font-semibold text-slate-800">
+                                  {item.sourceTitle}
+                                </div>
+                                <div className="truncate text-[9px] text-slate-400">
+                                  {item.label}
+                                </div>
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </AnchoredPopover>
                 </div>
 
                 {/* Option 3: Speech Bubble Controls */}
@@ -3606,71 +3591,76 @@ export const MangaNameStudio: React.FC<MangaNameStudioProps> = ({
                       <ChevronDown className="h-3 w-3 text-slate-400" />
                     </button>
 
-                    {showDrawZoomMenu && (
-                      <div className="absolute right-0 z-40 mt-1 w-48 rounded-lg border border-slate-200 bg-white p-1 shadow-xl">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDrawZoomMode('fit');
-                            setShowDrawZoomMenu(false);
-                          }}
-                          className={`flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-xs ${
-                            drawZoomMode === 'fit'
-                              ? 'bg-slate-100 font-semibold text-slate-900'
-                              : 'text-slate-700 hover:bg-slate-50'
-                          }`}
-                        >
-                          <span className="inline-flex items-center gap-1.5">
-                            <Maximize2 className="h-3 w-3 text-slate-500" />
-                            <span>原稿全体を表示</span>
-                          </span>
-                          <span className="font-code text-[10px] text-slate-400">⌘0</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDrawZoomMode('fit-width');
-                            setShowDrawZoomMenu(false);
-                          }}
-                          className={`flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-xs ${
-                            drawZoomMode === 'fit-width'
-                              ? 'bg-slate-100 font-semibold text-slate-900'
-                              : 'text-slate-700 hover:bg-slate-50'
-                          }`}
-                        >
-                          <span>幅に合わせる</span>
-                          {drawZoomMode === 'fit-width' && <Check className="h-3 w-3 text-slate-700" />}
-                        </button>
-                        <div className="my-1 border-t border-slate-100" />
-                        {MANGA_NAME_ZOOM_PRESETS.map((preset) => {
-                          const pct = Math.round(preset * 100);
-                          const isSelected =
-                            drawZoomMode === 'custom' && Math.abs(drawCustomZoom - preset) < 0.01;
-                          return (
-                            <button
-                              key={pct}
-                              type="button"
-                              onClick={() => {
-                                applyDrawCustomZoom(preset);
-                                setShowDrawZoomMenu(false);
-                              }}
-                              className={`flex w-full items-center justify-between rounded px-2.5 py-1 text-left text-xs tabular-nums ${
-                                isSelected
-                                  ? 'bg-slate-100 font-semibold text-slate-900'
-                                  : 'text-slate-700 hover:bg-slate-50'
-                              }`}
-                            >
-                              <span>
-                                {pct}%{pct === 100 ? '（原寸）' : ''}
-                              </span>
-                              <span className="font-code text-[10px] text-slate-400">
-                                {pct === 100 ? '⌘1' : isSelected ? '●' : ''}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
+                    <AnchoredPopover
+                      open={showDrawZoomMenu}
+                      anchorRef={drawZoomMenuRef}
+                      onClose={() => setShowDrawZoomMenu(false)}
+                      align="right"
+                      widthPx={204}
+                      className="rounded-lg border border-slate-200 bg-white p-1 shadow-xl"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDrawZoomMode('fit');
+                          setShowDrawZoomMenu(false);
+                        }}
+                        className={`flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-xs ${
+                          drawZoomMode === 'fit'
+                            ? 'bg-slate-100 font-semibold text-slate-900'
+                            : 'text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <Maximize2 className="h-3 w-3 text-slate-500" />
+                          <span>原稿全体を表示</span>
+                        </span>
+                        <span className="font-code text-[10px] text-slate-400">⌘0</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDrawZoomMode('fit-width');
+                          setShowDrawZoomMenu(false);
+                        }}
+                        className={`flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-xs ${
+                          drawZoomMode === 'fit-width'
+                            ? 'bg-slate-100 font-semibold text-slate-900'
+                            : 'text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span>幅に合わせる</span>
+                        {drawZoomMode === 'fit-width' && <Check className="h-3 w-3 text-slate-700" />}
+                      </button>
+                      <div className="my-1 border-t border-slate-100" />
+                      {MANGA_NAME_ZOOM_PRESETS.map((preset) => {
+                        const pct = Math.round(preset * 100);
+                        const isSelected =
+                          drawZoomMode === 'custom' && Math.abs(drawCustomZoom - preset) < 0.01;
+                        return (
+                          <button
+                            key={pct}
+                            type="button"
+                            onClick={() => {
+                              applyDrawCustomZoom(preset);
+                              setShowDrawZoomMenu(false);
+                            }}
+                            className={`flex w-full items-center justify-between rounded px-2.5 py-1 text-left text-xs tabular-nums ${
+                              isSelected
+                                ? 'bg-slate-100 font-semibold text-slate-900'
+                                : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span>
+                              {pct}%{pct === 100 ? '（原寸）' : ''}
+                            </span>
+                            <span className="font-code text-[10px] text-slate-400">
+                              {pct === 100 ? '⌘1' : isSelected ? '●' : ''}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </AnchoredPopover>
                   </div>
 
                   <button
@@ -4185,57 +4175,62 @@ export const MangaNameStudio: React.FC<MangaNameStudioProps> = ({
                     <ChevronDown className="h-3 w-3 text-slate-400" />
                   </button>
 
-                  {showSpreadZoomMenu && (
-                    <div className="absolute right-0 z-40 mt-1 w-44 rounded-lg border border-slate-700 bg-slate-800 p-1 text-slate-100 shadow-xl">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSpreadZoomMode('fit');
-                          setShowSpreadZoomMenu(false);
-                        }}
-                        className={`flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-xs ${
-                          spreadZoomMode === 'fit'
-                            ? 'bg-slate-700 font-semibold text-white'
-                            : 'text-slate-200 hover:bg-slate-700/70'
-                        }`}
-                      >
-                        <span className="inline-flex items-center gap-1.5">
-                          <Maximize2 className="h-3 w-3 text-slate-300" />
-                          <span>見開き全体を表示</span>
-                        </span>
-                        <span className="font-code text-[10px] text-slate-400">⌘0</span>
-                      </button>
-                      <div className="my-1 border-t border-slate-700" />
-                      {MANGA_SPREAD_ZOOM_PRESETS.map((preset) => {
-                        const pct = Math.round(preset * 100);
-                        const isSelected =
-                          spreadZoomMode === 'custom' &&
-                          Math.abs(spreadCustomZoom - preset) < 0.01;
-                        return (
-                          <button
-                            key={pct}
-                            type="button"
-                            onClick={() => {
-                              applySpreadCustomZoom(preset);
-                              setShowSpreadZoomMenu(false);
-                            }}
-                            className={`flex w-full items-center justify-between rounded px-2.5 py-1 text-left text-xs tabular-nums ${
-                              isSelected
-                                ? 'bg-slate-700 font-semibold text-white'
-                                : 'text-slate-200 hover:bg-slate-700/70'
-                            }`}
-                          >
-                            <span>
-                              {pct}%{pct === 100 ? '（原寸）' : ''}
-                            </span>
-                            <span className="font-code text-[10px] text-slate-400">
-                              {pct === 100 ? '⌘1' : isSelected ? '●' : ''}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                  <AnchoredPopover
+                    open={showSpreadZoomMenu}
+                    anchorRef={spreadZoomMenuRef}
+                    onClose={() => setShowSpreadZoomMenu(false)}
+                    align="right"
+                    widthPx={192}
+                    className="rounded-lg border border-slate-700 bg-slate-800 p-1 text-slate-100 shadow-xl"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSpreadZoomMode('fit');
+                        setShowSpreadZoomMenu(false);
+                      }}
+                      className={`flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-xs ${
+                        spreadZoomMode === 'fit'
+                          ? 'bg-slate-700 font-semibold text-white'
+                          : 'text-slate-200 hover:bg-slate-700/70'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <Maximize2 className="h-3 w-3 text-slate-300" />
+                        <span>見開き全体を表示</span>
+                      </span>
+                      <span className="font-code text-[10px] text-slate-400">⌘0</span>
+                    </button>
+                    <div className="my-1 border-t border-slate-700" />
+                    {MANGA_SPREAD_ZOOM_PRESETS.map((preset) => {
+                      const pct = Math.round(preset * 100);
+                      const isSelected =
+                        spreadZoomMode === 'custom' &&
+                        Math.abs(spreadCustomZoom - preset) < 0.01;
+                      return (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => {
+                            applySpreadCustomZoom(preset);
+                            setShowSpreadZoomMenu(false);
+                          }}
+                          className={`flex w-full items-center justify-between rounded px-2.5 py-1 text-left text-xs tabular-nums ${
+                            isSelected
+                              ? 'bg-slate-700 font-semibold text-white'
+                              : 'text-slate-200 hover:bg-slate-700/70'
+                          }`}
+                        >
+                          <span>
+                            {pct}%{pct === 100 ? '（原寸）' : ''}
+                          </span>
+                          <span className="font-code text-[10px] text-slate-400">
+                            {pct === 100 ? '⌘1' : isSelected ? '●' : ''}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </AnchoredPopover>
                 </div>
 
                 <button

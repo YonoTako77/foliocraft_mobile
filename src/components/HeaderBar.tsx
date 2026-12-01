@@ -16,6 +16,7 @@ import type { ActiveMode, SaveStatus } from '../types/scenario';
 import { MAX_HISTORY_SNAPSHOTS } from '../utils/storageManager';
 import { PWAInstallButton } from './PWAInstallButton';
 import { SaveStatusIndicator } from './SaveStatusIndicator';
+import { AnchoredPopover } from './AnchoredPopover';
 
 interface HeaderBarProps {
   projectTitle: string;
@@ -91,16 +92,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     sync();
     mq.addEventListener('change', sync);
     return () => mq.removeEventListener('change', sync);
-  }, []);
-
-  useEffect(() => {
-    const handleClickOutside = (e: PointerEvent) => {
-      if (exportRef.current && !exportRef.current.contains(e.target as Node)) {
-        setExportOpen(false);
-      }
-    };
-    document.addEventListener('pointerdown', handleClickOutside);
-    return () => document.removeEventListener('pointerdown', handleClickOutside);
   }, []);
 
   const isAdult = activeMode === 'adult';
@@ -244,8 +235,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         )}
       </button>
 
-      {exportOpen && (
-        <div className="absolute right-0 mt-1.5 w-68 max-w-[calc(100vw-1rem)] rounded-lg border border-slate-200 bg-white py-1 shadow-xl z-50">
+      <AnchoredPopover
+        open={exportOpen}
+        anchorRef={exportRef}
+        onClose={() => setExportOpen(false)}
+        align="right"
+        widthPx={276}
+        className="rounded-lg border border-slate-200 bg-white py-1 shadow-xl"
+      >
           <div className="px-3 py-1.5 text-[11px] text-slate-500 border-b border-slate-100">
             現在のモード（{isAdult ? 'R18 / _r18' : '一般用 / _normal'}）で出力
           </div>
@@ -381,8 +378,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </span>
             <span className="shrink-0 font-code text-[11px] text-slate-400">復元・追加</span>
           </button>
-        </div>
-      )}
+      </AnchoredPopover>
     </div>
   );
 
