@@ -5,6 +5,7 @@ import {
   Check,
   CheckSquare,
   ChevronDown,
+  ChevronUp,
   Columns2,
   Eye,
   FilePlus2,
@@ -15,6 +16,7 @@ import {
   Lightbulb,
   Palette,
   PenLine,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   UserPlus,
@@ -87,6 +89,7 @@ interface IdeaEditorPaneProps {
   onOpenImageExport?: (preset: ImageExportModalPreset) => void;
   tagSuggestions?: TagCloudItem[];
   onFilterByTag?: (tag: string) => void;
+  keyboardCompact?: boolean;
 }
 
 const STATUS_ORDER: IdeaStatus[] = ['spark', 'drafting', 'adopted'];
@@ -147,6 +150,7 @@ export const IdeaEditorPane: React.FC<IdeaEditorPaneProps> = ({
   onOpenImageExport,
   tagSuggestions = [],
   onFilterByTag,
+  keyboardCompact = false,
 }) => {
   const isAdult = activeMode === 'adult';
   const kind: IdeaKind = idea.kind === 'illustration' ? 'illustration' : 'note';
@@ -156,6 +160,9 @@ export const IdeaEditorPane: React.FC<IdeaEditorPaneProps> = ({
   const promoteMenuRef = useRef<HTMLDivElement>(null);
 
   const [viewMode, setViewMode] = useState<IdeaViewMode>('edit');
+  const [headerCollapsed, setHeaderCollapsed] = useState(false);
+  const [headerHasFocus, setHeaderHasFocus] = useState(false);
+  const [illustrationPanelHasFocus, setIllustrationPanelHasFocus] = useState(false);
   const [isEditingFilename, setIsEditingFilename] = useState(false);
   const [filenameDraft, setFilenameDraft] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -548,11 +555,29 @@ export const IdeaEditorPane: React.FC<IdeaEditorPaneProps> = ({
     );
   };
 
+  const hideAllChromeForKeyboard = Boolean(
+    keyboardCompact && !headerHasFocus && !illustrationPanelHasFocus
+  );
+
   return (
     <div onPaste={handlePasteImage} className="flex h-full flex-col bg-slate-50/50">
       {/* Header & Compact Organizing Toolbar */}
-      <div className="shrink-0 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      <div
+        onFocusCapture={() => setHeaderHasFocus(true)}
+        onBlurCapture={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setHeaderHasFocus(false);
+          }
+        }}
+        className={
+          hideAllChromeForKeyboard
+            ? 'hidden'
+            : `shrink-0 border-b border-slate-200 bg-white px-3 sm:px-6 ${
+                headerCollapsed ? 'py-2' : 'py-2.5 sm:py-3'
+              }`
+        }
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3">
           {/* Title + File Metadata */}
           <div className="min-w-0 flex-1 space-y-1.5">
             <div className="flex items-center gap-2">
@@ -581,10 +606,36 @@ export const IdeaEditorPane: React.FC<IdeaEditorPaneProps> = ({
                 aria-label="アイディアのタイトル"
                 className="min-w-0 flex-1 bg-transparent text-base font-bold text-slate-900 placeholder:text-slate-400 focus:outline-none sm:text-lg"
               />
+              <button
+                type="button"
+                onClick={() => setHeaderCollapsed((v) => !v)}
+                aria-expanded={!headerCollapsed}
+                title={headerCollapsed ? 'メタ情報・ツールを表示' : 'ツールを折りたたんで本文欄を広くする'}
+                className={`inline-flex shrink-0 items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                  headerCollapsed
+                    ? isAdult
+                      ? 'border-rose-200 bg-rose-50 text-rose-700'
+                      : 'border-teal-200 bg-teal-50 text-teal-800'
+                    : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-800'
+                }`}
+              >
+                {headerCollapsed ? (
+                  <SlidersHorizontal className="h-3 w-3" />
+                ) : (
+                  <ChevronUp className="h-3 w-3" />
+                )}
+                <span className="hidden sm:inline">{headerCollapsed ? 'ツール表示' : '畳む'}</span>
+              </button>
             </div>
 
             {/* Secondary meta row: kind, folder, filename, status */}
-            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+            <div
+              className={
+                headerCollapsed
+                  ? 'hidden'
+                  : 'flex flex-wrap items-center gap-2 text-[11px] text-slate-500'
+              }
+            >
               {/* Format Option A: Note Kind Switcher */}
               <div
                 role="radiogroup"
@@ -713,7 +764,7 @@ export const IdeaEditorPane: React.FC<IdeaEditorPaneProps> = ({
           </div>
 
           {/* Right Action Controls: Template Insert, Promote to Main, View Mode, Delete */}
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className={headerCollapsed ? 'hidden' : 'flex flex-wrap items-center gap-1.5'}>
             {/* Option 4: Template Insert Dropdown */}
             <div ref={templateMenuRef} className="relative">
               <button
@@ -1006,7 +1057,7 @@ export const IdeaEditorPane: React.FC<IdeaEditorPaneProps> = ({
         </div>
 
         {/* Tags row */}
-        <div className="mt-2.5">
+        <div className={headerCollapsed ? 'hidden' : 'mt-2.5'}>
           <TagEditorBar
             tags={idea.tags}
             onChangeTags={(nextTags) =>
@@ -1029,7 +1080,19 @@ export const IdeaEditorPane: React.FC<IdeaEditorPaneProps> = ({
 
       {/* Editor Option ①: Collapsible Illustration Planning Board (shown when kind === 'illustration') */}
       {isIllustration && (
-        <div className="shrink-0 max-h-[48vh] overflow-y-auto">
+        <div
+          onFocusCapture={() => setIllustrationPanelHasFocus(true)}
+          onBlurCapture={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setIllustrationPanelHasFocus(false);
+            }
+          }}
+          className={
+            hideAllChromeForKeyboard
+              ? 'hidden'
+              : 'shrink-0 max-h-[42vh] overflow-y-auto'
+          }
+        >
           <IdeaIllustrationPanel
             idea={idea}
             activeMode={activeMode}
@@ -1050,11 +1113,17 @@ export const IdeaEditorPane: React.FC<IdeaEditorPaneProps> = ({
         {/* Editor Pane */}
         {(viewMode === 'edit' || viewMode === 'split') && (
           <div
-            className={`flex min-h-0 flex-1 flex-col ${
+            className={`flex min-h-[140px] flex-1 flex-col ${
               viewMode === 'split' ? 'border-r border-slate-200' : ''
             }`}
           >
-            <div className="mx-auto flex h-full w-full max-w-4xl flex-1 flex-col px-4 py-4 sm:px-8 sm:py-5">
+            <div
+              className={`mx-auto flex h-full w-full max-w-4xl flex-1 flex-col ${
+                hideAllChromeForKeyboard
+                  ? 'px-3 py-2.5 sm:px-6 sm:py-4'
+                  : 'px-3.5 py-3 sm:px-8 sm:py-5'
+              }`}
+            >
               <textarea
                 ref={textareaRef}
                 value={idea.body}
@@ -1085,7 +1154,13 @@ export const IdeaEditorPane: React.FC<IdeaEditorPaneProps> = ({
       </div>
 
       {/* Bottom Status Bar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white px-4 py-1.5 text-[11px] text-slate-500 sm:px-6">
+      <div
+        className={
+          keyboardCompact
+            ? 'hidden'
+            : 'flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white px-4 py-1.5 text-[11px] text-slate-500 sm:px-6'
+        }
+      >
         <div className="flex flex-wrap items-center gap-3">
           {isIllustration && (
             <span className="inline-flex items-center gap-1 rounded border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[10px] font-medium text-violet-700">

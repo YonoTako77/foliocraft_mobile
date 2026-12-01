@@ -11,6 +11,7 @@ import {
   AlignJustify,
   BookOpen,
   ChevronDown,
+  ChevronUp,
   Columns2,
   Eye,
   EyeOff,
@@ -23,6 +24,7 @@ import {
   Minimize2,
   PanelBottom,
   PanelRight,
+  SlidersHorizontal,
   Users,
   X,
 } from 'lucide-react';
@@ -120,6 +122,7 @@ interface SceneEditorPaneProps {
   onOpenIllustration?: (illustrationId: string) => void;
   tagSuggestions?: TagCloudItem[];
   onFilterByTag?: (tag: string) => void;
+  keyboardCompact?: boolean;
 }
 
 export const SceneEditorPane = forwardRef<SceneEditorHandle, SceneEditorPaneProps>(
@@ -158,6 +161,7 @@ export const SceneEditorPane = forwardRef<SceneEditorHandle, SceneEditorPaneProp
       onOpenIllustration,
       tagSuggestions = [],
       onFilterByTag,
+      keyboardCompact = false,
     },
     ref
   ) => {
@@ -166,8 +170,12 @@ export const SceneEditorPane = forwardRef<SceneEditorHandle, SceneEditorPaneProp
     const charDropdownRef = useRef<HTMLDivElement>(null);
     const imageInsertMenuRef = useRef<HTMLDivElement>(null);
     const quickImageInputRef = useRef<HTMLInputElement>(null);
-    const [showPreview, setShowPreview] = useState(true);
+    const [showPreview, setShowPreview] = useState(() =>
+      typeof window === 'undefined' ? true : window.innerWidth >= 1024
+    );
     const [previewLayout, setPreviewLayout] = useState<'bottom' | 'right'>('bottom');
+    const [toolbarCollapsed, setToolbarCollapsed] = useState(false);
+    const [toolbarHasFocus, setToolbarHasFocus] = useState(false);
     const [showImageTray, setShowImageTray] = useState(false);
     const [imageTrayTab, setImageTrayTab] = useState<SceneImageTrayTab>('scene');
     const [showImageInsertMenu, setShowImageInsertMenu] = useState(false);
@@ -566,10 +574,24 @@ export const SceneEditorPane = forwardRef<SceneEditorHandle, SceneEditorPaneProp
       setShowCharDropdown(false);
     }, [scene.sceneId]);
 
+    const hideAllChromeForKeyboard = Boolean(keyboardCompact && !toolbarHasFocus);
+
     return (
       <div className="flex h-full min-w-0 flex-1 flex-col bg-white">
         {/* Scene Toolbar (2-Row @container-responsive layout with wrap protection) */}
-        <div className="shrink-0 border-b border-slate-200 bg-white">
+        <div
+          onFocusCapture={() => setToolbarHasFocus(true)}
+          onBlurCapture={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setToolbarHasFocus(false);
+            }
+          }}
+          className={
+            hideAllChromeForKeyboard
+              ? 'hidden'
+              : 'shrink-0 border-b border-slate-200 bg-white'
+          }
+        >
           {/* Row 1: Scene Title + Format Switch + Focus Mode */}
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 @xl:px-4 py-1.5">
             <div className="min-w-[140px] flex-1">
@@ -620,6 +642,29 @@ export const SceneEditorPane = forwardRef<SceneEditorHandle, SceneEditorPaneProp
 
               <button
                 type="button"
+                onClick={() => setToolbarCollapsed((v) => !v)}
+                aria-expanded={!toolbarCollapsed}
+                title={toolbarCollapsed ? 'ツールバーを展開' : 'ツールバーを折りたたんで執筆欄を広くする'}
+                className={`flex items-center gap-1 rounded border px-2 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                  toolbarCollapsed
+                    ? isAdult
+                      ? 'border-rose-200 bg-rose-50 text-rose-700'
+                      : 'border-teal-200 bg-teal-50 text-teal-800'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {toolbarCollapsed ? (
+                  <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span className="hidden @md:inline">
+                  {toolbarCollapsed ? 'ツール表示' : '畳む'}
+                </span>
+              </button>
+
+              <button
+                type="button"
                 onClick={onToggleFocusMode}
                 title="左右ペインを隠して執筆に集中 (Escで解除)"
                 className={`flex items-center gap-1 rounded border px-2 @lg:px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
@@ -644,7 +689,13 @@ export const SceneEditorPane = forwardRef<SceneEditorHandle, SceneEditorPaneProp
           </div>
 
           {/* Row 2: Scene Metadata (Left) + Workspace View Toggles (Right) */}
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-t border-slate-100 bg-slate-50/50 px-3 @xl:px-4 py-1.5">
+          <div
+            className={
+              toolbarCollapsed
+                ? 'hidden'
+                : 'flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-t border-slate-100 bg-slate-50/50 px-3 @xl:px-4 py-1.5'
+            }
+          >
             {/* Metadata Controls */}
             <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
               <select
@@ -927,7 +978,13 @@ export const SceneEditorPane = forwardRef<SceneEditorHandle, SceneEditorPaneProp
           </div>
 
           {/* Row 3: Scene Tags (対象案② + Options 3 & 4) */}
-          <div className="border-t border-slate-100 bg-white px-3 @xl:px-4 py-1">
+          <div
+            className={
+              toolbarCollapsed
+                ? 'hidden'
+                : 'border-t border-slate-100 bg-white px-3 @xl:px-4 py-1'
+            }
+          >
             <TagEditorBar
               tags={scene.tags}
               onChangeTags={(nextTags) =>
@@ -946,7 +1003,7 @@ export const SceneEditorPane = forwardRef<SceneEditorHandle, SceneEditorPaneProp
         </div>
 
         {/* Collapsible Scene Image Tray */}
-        {showImageTray && (
+        {showImageTray && !hideAllChromeForKeyboard && (
           <SceneImageTray
             scene={scene}
             characters={characters}
@@ -1023,12 +1080,14 @@ export const SceneEditorPane = forwardRef<SceneEditorHandle, SceneEditorPaneProp
               onOpenMangaExport={onOpenMangaExport}
               onRegisterNameToIllustrations={onRegisterNameToIllustrations}
               onOpenIllustration={onOpenIllustration}
+              keyboardCompact={keyboardCompact}
             />
           ) : (
           /* Editor + Live Preview Column */
           <div className="flex min-w-0 min-h-0 flex-1 flex-col overflow-hidden">
             {/* Typing Shortcut Hint Bar */}
-            <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-3 @xl:px-4 py-1 text-[11px] text-slate-500">
+            {!hideAllChromeForKeyboard && (
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-3 @xl:px-4 py-1 text-[11px] text-slate-500">
               <span className="@xl:hidden truncate text-[10px] text-slate-400">
                 行頭 Tab で話者「」挿入
               </span>
@@ -1056,6 +1115,7 @@ export const SceneEditorPane = forwardRef<SceneEditorHandle, SceneEditorPaneProp
                 解決後 {charCount.toLocaleString()} 文字
               </span>
             </div>
+            )}
 
             {/* Editor + Live Preview Split (Bottom or Right) */}
             <div
@@ -1085,7 +1145,7 @@ export const SceneEditorPane = forwardRef<SceneEditorHandle, SceneEditorPaneProp
                   setIsDraggingImage(false);
                   void handleQuickUploadAndInsert(imageFiles);
                 }}
-                className={`relative flex-1 min-h-0 min-w-0 overflow-hidden bg-white transition-colors ${
+                className={`relative flex-1 min-h-[140px] min-w-0 overflow-hidden bg-white transition-colors ${
                   isDraggingImage ? 'ring-2 ring-inset ring-slate-500 bg-slate-50/70' : ''
                 }`}
               >
@@ -1102,7 +1162,9 @@ export const SceneEditorPane = forwardRef<SceneEditorHandle, SceneEditorPaneProp
                   onKeyDown={handleKeyDown}
                   spellCheck={false}
                   placeholder="ここからシナリオを執筆できます。行頭で Tab キーを押すと登場キャラ一覧が表示されます。画像をここへドロップするとカーソル行に挿入できます。"
-                  className={`h-full w-full resize-none border-0 bg-transparent p-6 text-[15px] text-slate-900 focus:outline-none ${
+                  className={`h-full w-full resize-none border-0 bg-transparent text-[15px] text-slate-900 focus:outline-none ${
+                    hideAllChromeForKeyboard ? 'p-3 sm:p-4' : 'p-3.5 sm:p-5 lg:p-6'
+                  } ${
                     verticalWriting
                       ? 'writing-vertical font-editorial overflow-x-auto overflow-y-hidden leading-loose'
                       : 'font-editorial leading-[1.9] overflow-y-auto'
@@ -1162,12 +1224,12 @@ export const SceneEditorPane = forwardRef<SceneEditorHandle, SceneEditorPaneProp
               </div>
 
               {/* Real-time Compiled Mode Preview (Bottom or Right Split) */}
-              {showPreview && (
+              {showPreview && !keyboardCompact && (
                 <div
                   className={`flex shrink-0 flex-col overflow-hidden ${
                     previewLayout === 'right'
-                      ? 'h-[45%] border-t @2xl:h-auto @2xl:w-1/2 @2xl:border-t-0 @2xl:border-l'
-                      : 'h-60 border-t'
+                      ? 'h-[40%] max-h-[240px] border-t @2xl:h-auto @2xl:max-h-none @2xl:w-1/2 @2xl:border-t-0 @2xl:border-l'
+                      : 'h-[35%] min-h-[120px] max-h-[240px] @xl:h-60 border-t'
                   } ${
                     isAdult
                       ? 'border-rose-200 bg-rose-50/30'

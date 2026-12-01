@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Archive, Info, RotateCcw, Smartphone, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Archive,
+  Check,
+  Info,
+  RotateCcw,
+  SlidersHorizontal,
+  Smartphone,
+  X,
+} from 'lucide-react';
 import {
   STANDARD_CHARACTER_CATEGORIES,
   type ActiveMode,
@@ -234,6 +243,14 @@ export default function App() {
   });
   const { isIOSSafariTab } = usePWAInstall();
   const virtualKeyboardOpen = useVirtualKeyboardOpen();
+  const [showToolsWhileKeyboardOpen, setShowToolsWhileKeyboardOpen] = useState(false);
+  const [headerHasFocus, setHeaderHasFocus] = useState(false);
+
+  useEffect(() => {
+    if (!virtualKeyboardOpen) {
+      setShowToolsWhileKeyboardOpen(false);
+    }
+  }, [virtualKeyboardOpen]);
 
   const [historySnapshots, setHistorySnapshots] = useState<HistorySnapshot[]>([]);
   const [isSavingSnapshot, setIsSavingSnapshot] = useState(false);
@@ -4494,54 +4511,169 @@ export default function App() {
     }
   };
 
+  const keyboardCompact = virtualKeyboardOpen && !showToolsWhileKeyboardOpen && !headerHasFocus;
+  const keyboardContextTitle =
+    selectedItem.type === 'scene' && activeScene
+      ? activeScene.title || '無題のシーン'
+      : selectedItem.type === 'idea' && activeIdea
+        ? activeIdea.title || '無題のアイディア'
+        : selectedItem.type === 'character' && activeCharacter
+          ? activeCharacter.common.name || activeCharacter.id
+          : selectedItem.type === 'world' && activeWorldSetting
+            ? activeWorldSetting.name || activeWorldSetting.id
+            : selectedItem.type === 'illustration' && activeIllustration
+              ? activeIllustration.title || activeIllustration.id
+              : selectedItem.type === 'plot' && activePlot
+                ? activePlot.title || 'プロット'
+                : workspace.project.title;
+
+  const dismissVirtualKeyboard = () => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) {
+      active.blur();
+    }
+  };
+
   return (
     <div className="app-viewport-shell flex w-full flex-col overflow-hidden bg-slate-50 text-slate-900">
-      <HeaderBar
-        projectTitle={workspace.project.title}
-        projectCount={Math.max(1, localProjects.length)}
-        onChangeProjectTitle={(title) =>
-          setWorkspace((prev) => ({
-            ...prev,
-            project: { ...prev.project, title },
-          }))
-        }
-        activeMode={activeMode}
-        onToggleMode={handleToggleMode}
-        saveStatus={saveStatus}
-        onSaveNow={() => void performSave()}
-        onOpenLocalProjects={(tab = 'projects') => {
-          setLocalProjectsModal({ isOpen: true, initialTab: tab });
+      {/* Slim Keyboard Focus Bar (replaces HeaderBar while touch keyboard is open to maximize text visibility) */}
+      {keyboardCompact && (
+        <div
+          className={`shrink-0 border-b pt-safe ${
+            activeMode === 'adult'
+              ? 'border-rose-200 bg-rose-50/95 text-slate-900'
+              : 'border-slate-200 bg-white/95 text-slate-900'
+          }`}
+        >
+          <div className="flex h-9 items-center justify-between gap-2 px-2.5">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+              <span
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                  saveStatus.state === 'error'
+                    ? 'bg-rose-500'
+                    : saveStatus.hasPendingChanges || saveStatus.state === 'saving'
+                      ? 'bg-amber-400'
+                      : 'bg-emerald-500'
+                }`}
+                title={
+                  saveStatus.state === 'error'
+                    ? '保存エラー'
+                    : saveStatus.hasPendingChanges || saveStatus.state === 'saving'
+                      ? '保存待ち'
+                      : '保存済み'
+                }
+              />
+              <span className="truncate text-xs font-semibold text-slate-800">
+                {keyboardContextTitle}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => setShowToolsWhileKeyboardOpen(true)}
+                className="inline-flex h-7 items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 text-[11px] font-medium text-slate-700 active:bg-slate-200 whitespace-nowrap"
+              >
+                <SlidersHorizontal className="h-3 w-3 text-slate-500" />
+                <span>ツール表示</span>
+              </button>
+              <button
+                type="button"
+                onClick={dismissVirtualKeyboard}
+                className={`inline-flex h-7 items-center gap-1 rounded px-2.5 text-[11px] font-semibold text-white whitespace-nowrap ${
+                  activeMode === 'adult'
+                    ? 'bg-rose-700 active:bg-rose-800'
+                    : 'bg-slate-800 active:bg-slate-900'
+                }`}
+              >
+                <Check className="h-3 w-3" />
+                <span>完了</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div
+        onFocusCapture={() => setHeaderHasFocus(true)}
+        onBlurCapture={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setHeaderHasFocus(false);
+          }
         }}
-        onExportCurrentScene={handleExportCurrentScene}
-        onExportAllScenes={handleExportAllScenes}
-        hasActiveScene={!!activeScene}
-        hasMangaScenes={hasMangaScenes}
-        isActiveMangaScene={activeScene?.format === 'manga'}
-        onOpenMangaExport={(tab, scope) =>
-          setMangaExportModal({ isOpen: true, tab, scope })
-        }
-        exportableImageCount={exportableImageCount}
-        onOpenImageExport={() =>
-          setImageExportModal({ isOpen: true, preset: { scope: 'all' } })
-        }
-        historyCount={historySnapshots.length}
-        onOpenHistory={() => {
-          setIsHistoryModalOpen(true);
-          void refreshHistory();
-        }}
-        onOpenBackupTransfer={(tab) => {
-          setBackupTransferModal({ isOpen: true, initialTab: tab });
-        }}
-        tagCount={projectTagCloudItems.length}
-        onOpenTagManager={() => {
-          clearTagUndoTimer();
-          setIsTagManagerOpen(true);
-        }}
-        leftPaneOpen={showLeftPane}
-        rightPaneOpen={showRightPane}
-        onToggleLeftPane={handleToggleLeftPane}
-        onToggleRightPane={handleToggleRightPane}
-      />
+        className={keyboardCompact ? 'hidden' : 'contents'}
+      >
+        <HeaderBar
+          projectTitle={workspace.project.title}
+          projectCount={Math.max(1, localProjects.length)}
+          onChangeProjectTitle={(title) =>
+            setWorkspace((prev) => ({
+              ...prev,
+              project: { ...prev.project, title },
+            }))
+          }
+          activeMode={activeMode}
+          onToggleMode={handleToggleMode}
+          saveStatus={saveStatus}
+          onSaveNow={() => void performSave()}
+          onOpenLocalProjects={(tab = 'projects') => {
+            setLocalProjectsModal({ isOpen: true, initialTab: tab });
+          }}
+          onExportCurrentScene={handleExportCurrentScene}
+          onExportAllScenes={handleExportAllScenes}
+          hasActiveScene={!!activeScene}
+          hasMangaScenes={hasMangaScenes}
+          isActiveMangaScene={activeScene?.format === 'manga'}
+          onOpenMangaExport={(tab, scope) =>
+            setMangaExportModal({ isOpen: true, tab, scope })
+          }
+          exportableImageCount={exportableImageCount}
+          onOpenImageExport={() =>
+            setImageExportModal({ isOpen: true, preset: { scope: 'all' } })
+          }
+          historyCount={historySnapshots.length}
+          onOpenHistory={() => {
+            setIsHistoryModalOpen(true);
+            void refreshHistory();
+          }}
+          onOpenBackupTransfer={(tab) => {
+            setBackupTransferModal({ isOpen: true, initialTab: tab });
+          }}
+          tagCount={projectTagCloudItems.length}
+          onOpenTagManager={() => {
+            clearTagUndoTimer();
+            setIsTagManagerOpen(true);
+          }}
+          leftPaneOpen={showLeftPane}
+          rightPaneOpen={showRightPane}
+          onToggleLeftPane={handleToggleLeftPane}
+          onToggleRightPane={handleToggleRightPane}
+        />
+      </div>
+
+      {/* Quick Return Bar when user temporarily expanded tools while touch keyboard is open */}
+      {virtualKeyboardOpen && showToolsWhileKeyboardOpen && !headerHasFocus && (
+        <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-teal-200 bg-teal-50/90 px-2.5 text-[11px] text-teal-900">
+          <span className="truncate font-medium">ツールを表示中</span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => setShowToolsWhileKeyboardOpen(false)}
+              className="rounded border border-teal-300 bg-white px-2 py-0.5 font-semibold text-teal-900 active:bg-teal-100 whitespace-nowrap"
+            >
+              入力欄を広くする
+            </button>
+            <button
+              type="button"
+              onClick={dismissVirtualKeyboard}
+              className="rounded bg-slate-800 px-2 py-0.5 font-semibold text-white active:bg-slate-900 whitespace-nowrap"
+            >
+              完了
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Explicit Storage Error Banner (Never fails silently on quota/write error) */}
       {saveStatus.state === 'error' && (
@@ -4577,7 +4709,7 @@ export default function App() {
       )}
 
       {/* Calm, Dismissible iOS / iPadOS Normal Safari Tab Guidance */}
-      {isIOSSafariTab && !iosBannerDismissed && saveStatus.state !== 'error' && (
+      {isIOSSafariTab && !iosBannerDismissed && saveStatus.state !== 'error' && !keyboardCompact && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50/90 px-3 sm:px-4 py-1.5 text-[11px] text-amber-950">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <Smartphone className="h-3.5 w-3.5 shrink-0 text-amber-700" />
@@ -4612,7 +4744,7 @@ export default function App() {
         </div>
       )}
 
-      {noticeBanner && (
+      {noticeBanner && !keyboardCompact && (
         <div className="flex items-center justify-between border-b border-slate-200 bg-slate-100 px-3 sm:px-4 py-1.5 text-xs text-slate-700">
           <div className="flex items-center gap-2 min-w-0">
             <Info className="h-3.5 w-3.5 text-slate-500 shrink-0" />
@@ -4690,6 +4822,7 @@ export default function App() {
               onOpenIllustration={(id) => setSelectedItem({ type: 'illustration', id })}
               tagSuggestions={projectTagCloudItems}
               onFilterByTag={handleReverseFilterByTag}
+              keyboardCompact={keyboardCompact}
             />
           )}
 
@@ -4805,6 +4938,7 @@ export default function App() {
               }
               tagSuggestions={projectTagCloudItems}
               onFilterByTag={handleReverseFilterByTag}
+              keyboardCompact={keyboardCompact}
             />
           )}
 
