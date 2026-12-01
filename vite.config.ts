@@ -22,7 +22,7 @@ export default defineConfig(() => {
           name: 'FolioCraft Mobile — スマホ・タブレット執筆＆ネーム制作スタジオ',
           short_name: 'FolioCraftM',
           description: '完全オフライン・ローカル完結のスマホ＆タブレット版ノベル・マンガ脚本・ネーム制作スタジオ（PC版FolioCraft完全互換）',
-          theme_color: '#115e59',
+          theme_color: '#ffffff',
           background_color: '#f8fafc',
           display: 'standalone',
           start_url: base,

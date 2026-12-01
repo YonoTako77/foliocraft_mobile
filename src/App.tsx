@@ -252,6 +252,17 @@ export default function App() {
     }
   }, [virtualKeyboardOpen]);
 
+  // Flag legacy iOS/iPadOS standalone web-app mode so CSS can enforce minimum top status-bar clearance
+  useEffect(() => {
+    const isIosStandalone = Boolean(
+      (window.navigator as Navigator & { standalone?: boolean }).standalone
+    );
+    document.documentElement.classList.toggle('is-ios-standalone', isIosStandalone);
+    return () => {
+      document.documentElement.classList.remove('is-ios-standalone');
+    };
+  }, []);
+
   const [historySnapshots, setHistorySnapshots] = useState<HistorySnapshot[]>([]);
   const [isSavingSnapshot, setIsSavingSnapshot] = useState(false);
 
@@ -763,11 +774,11 @@ export default function App() {
 
   const activeMode = workspace.project.activeMode;
 
-  // Sync theme-color meta tag with active mode
+  // Sync theme-color meta tag with active mode's light header surface for crisp OS status bar readability
   useEffect(() => {
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', activeMode === 'adult' ? '#be123c' : '#115e59');
+      meta.setAttribute('content', activeMode === 'adult' ? '#fff1f2' : '#ffffff');
     }
   }, [activeMode]);
 
@@ -4543,10 +4554,10 @@ export default function App() {
       {/* Slim Keyboard Focus Bar (replaces HeaderBar while touch keyboard is open to maximize text visibility) */}
       {keyboardCompact && (
         <div
-          className={`shrink-0 border-b pt-safe ${
+          className={`shrink-0 border-b pt-safe px-safe ${
             activeMode === 'adult'
-              ? 'border-rose-200 bg-rose-50/95 text-slate-900'
-              : 'border-slate-200 bg-white/95 text-slate-900'
+              ? 'border-rose-200 bg-rose-50 text-slate-900'
+              : 'border-slate-200 bg-white text-slate-900'
           }`}
         >
           <div className="flex h-9 items-center justify-between gap-2 px-2.5">

@@ -1574,7 +1574,7 @@ export const LeftTreePane: React.FC<LeftTreePaneProps> = ({
     <aside
       className={`flex h-full shrink-0 flex-col border-r border-slate-200 select-none ${
         isOverlay
-          ? 'w-[min(85vw,18rem)] bg-slate-50 shadow-xl'
+          ? 'w-[min(85vw,18rem)] bg-slate-50 pt-safe pb-safe pl-safe shadow-xl'
           : 'w-60 xl:w-64 bg-slate-50/70'
       }`}
     >

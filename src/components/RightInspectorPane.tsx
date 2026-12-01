@@ -786,7 +786,7 @@ export const RightInspectorPane: React.FC<RightInspectorPaneProps> = ({
     <aside
       className={`flex h-full shrink-0 flex-col border-l border-slate-200 ${
         isOverlay
-          ? 'w-[min(90vw,21rem)] bg-slate-50 shadow-xl'
+          ? 'w-[min(90vw,21rem)] bg-white pt-safe pb-safe pr-safe shadow-xl'
           : 'w-76 xl:w-80 bg-slate-50/70'
       }`}
     >

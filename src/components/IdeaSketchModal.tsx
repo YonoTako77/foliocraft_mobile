@@ -1730,12 +1730,12 @@ export const IdeaSketchModal: React.FC<IdeaSketchModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={isEditMode ? 'ラフスケッチ・画像編集パッド' : '構図アタリ・ラフスケッチパッド'}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-1 sm:p-3 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-1 sm:p-3 pt-safe-offset pb-safe-offset px-safe backdrop-blur-xs"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) requestClose();
       }}
     >
-      <div className="flex h-[96dvh] sm:h-[93vh] max-h-[96dvh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+      <div className="flex h-full max-h-[96dvh] sm:h-[93vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
         {/* Top Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5">
           <div className="flex min-w-0 items-center gap-2">

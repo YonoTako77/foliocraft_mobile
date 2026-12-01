@@ -2690,7 +2690,7 @@ export const MangaNameStudio: React.FC<MangaNameStudioProps> = ({
     <div
       className={
         isExpandedCanvas
-          ? 'fixed inset-0 z-40 flex flex-col bg-slate-100 pt-safe pb-safe'
+          ? 'fixed inset-0 z-40 flex flex-col bg-slate-100 pt-safe pb-safe px-safe'
           : 'flex min-h-0 flex-1 flex-col bg-slate-100/70'
       }
     >
@@ -4030,7 +4030,7 @@ export const MangaNameStudio: React.FC<MangaNameStudioProps> = ({
                 className="flex-1"
                 onClick={() => setShowMobileRightDrawer(false)}
               />
-              <div className="h-full w-80 max-w-[90vw] border-l border-slate-200 bg-white shadow-2xl">
+              <div className="h-full w-80 max-w-[90vw] border-l border-slate-200 bg-white pt-safe pb-safe pr-safe shadow-2xl">
                 <MangaNameRightSidebar
                   isAdult={isAdult}
                   activeTab={rightTab}
@@ -4444,7 +4444,8 @@ export const MangaNameStudio: React.FC<MangaNameStudioProps> = ({
       {printSheetOpen && (
         <div className="fixed inset-0 z-50 flex flex-col bg-slate-900/75 backdrop-blur-xs">
           {/* Modal Toolbar (Hidden in Print) */}
-          <div className="manga-name-no-print flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 bg-slate-900 px-4 py-2.5 text-white">
+          <div className="manga-name-no-print shrink-0 border-b border-slate-700 bg-slate-900 pt-safe px-safe text-white">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
             <div className="flex items-center gap-2">
               <Printer className="h-4 w-4 text-slate-300" />
               <span className="text-sm font-semibold">印刷・PDF用 ネームシート</span>
@@ -4493,6 +4494,7 @@ export const MangaNameStudio: React.FC<MangaNameStudioProps> = ({
                 閉じる
               </button>
             </div>
+          </div>
           </div>
 
           {/* Printable Sheet Body */}

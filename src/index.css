@@ -31,13 +31,51 @@
   height: var(--app-height, 100dvh);
 }
 
-/* Mobile & Tablet safe-area insets and touch ergonomics */
+/* Mobile & Tablet safe-area insets (iPhone notch / Dynamic Island + iPadOS standalone fallback) */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+
+@media (display-mode: standalone) {
+  :root {
+    --safe-top: max(env(safe-area-inset-top, 0px), 24px);
+  }
+}
+
+html.is-ios-standalone {
+  --safe-top: max(env(safe-area-inset-top, 0px), 24px);
+}
+
 .pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom, 0px));
 }
 
 .pt-safe {
-  padding-top: env(safe-area-inset-top, 0px);
+  padding-top: var(--safe-top, env(safe-area-inset-top, 0px));
+}
+
+.pl-safe {
+  padding-left: var(--safe-left, env(safe-area-inset-left, 0px));
+}
+
+.pr-safe {
+  padding-right: var(--safe-right, env(safe-area-inset-right, 0px));
+}
+
+.px-safe {
+  padding-left: var(--safe-left, env(safe-area-inset-left, 0px));
+  padding-right: var(--safe-right, env(safe-area-inset-right, 0px));
+}
+
+.pt-safe-offset {
+  padding-top: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 0.5rem);
+}
+
+.pb-safe-offset {
+  padding-bottom: calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 0.5rem);
 }
 
 html,

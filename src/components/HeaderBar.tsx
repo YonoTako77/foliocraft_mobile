@@ -386,9 +386,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   if (isCompactHeader) {
     return (
       <header
-        className={`shrink-0 border-b pt-safe transition-colors duration-150 ${
+        className={`shrink-0 border-b pt-safe px-safe transition-colors duration-150 ${
           isAdult
-            ? 'border-rose-200 bg-rose-50/85 text-slate-900'
+            ? 'border-rose-200 bg-rose-50 text-slate-900'
             : 'border-slate-200 bg-white text-slate-900'
         }`}
       >
@@ -430,12 +430,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   // Tablet & Desktop 1-Row Header (>= 768px)
   return (
     <header
-      className={`flex min-h-[52px] shrink-0 items-center justify-between gap-2 lg:gap-3 border-b px-3 lg:px-4 pt-safe transition-colors duration-150 ${
+      className={`shrink-0 border-b pt-safe px-safe transition-colors duration-150 ${
         isAdult
-          ? 'border-rose-200 bg-rose-50/60 text-slate-900'
+          ? 'border-rose-200 bg-rose-50 text-slate-900'
           : 'border-slate-200 bg-white text-slate-900'
       }`}
     >
+      <div className="flex min-h-[52px] items-center justify-between gap-2 lg:gap-3 px-3 lg:px-4">
       {/* Left Zone: Panel Toggle, Brand, Project Title & Local Project Switcher */}
       <div className="flex min-w-0 flex-1 items-center gap-2 lg:gap-2.5">
         {renderLeftPaneToggle()}
@@ -531,6 +532,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         />
         {renderExportMenu(false)}
         {renderRightPaneToggle()}
+      </div>
       </div>
     </header>
   );
